@@ -12,3 +12,6 @@
 /build-*-avx2/
 /build-auto/
 /build-avx2/
+
+/.venv/
+__pycache__/
