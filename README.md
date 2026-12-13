@@ -111,7 +111,7 @@ The optional final CLI argument to train_mnist is the thread count, default 1. O
 
 Reduction changes floating-point addition order, so bit-identical results across thread counts are not guaranteed. Extra memory scales with thread count (roughly one FP64 gradient per parameter per worker plus scratch buffers). Evaluation/inference, input normalization and optimizer updates remain sequential. Speedup is median training time at one thread divided by median training time at p threads; efficiency is speedup/p. The small network and batch size may limit scaling because synchronization and memory traffic can dominate.
 
-Local Linux verification: sequential and OpenMP builds passed tests; parallel loss, gradient and parameter-update comparisons for 1, 2 and 4 threads (including batches smaller than the team) passed for SGD and Adam. Maximum observed absolute gradient difference was 2.775557561563e-17 (tolerance 1e-12). OpenMP ASan/UBSan and synthetic SGD/Adam smoke tests passed, and the benchmark script generated valid summaries on a synthetic fixture. These sanitizers do not establish absence of data races. Real MNIST multi-thread performance has not yet been measured; no speedup is claimed.
+Local Linux verification: sequential and OpenMP builds passed tests; parallel loss, gradient and parameter-update comparisons for 1, 2 and 4 threads (including batches smaller than the team) passed for SGD and Adam. Maximum observed absolute gradient difference was 2.775557561563e-17 (tolerance 1e-12). OpenMP ASan/UBSan and synthetic SGD/Adam smoke tests passed, and the benchmark script generated valid summaries on a synthetic fixture. These sanitizers do not establish absence of data races. Real MNIST multi-thread performance is reported in the OpenMP scaling benchmark below.
 
 ## Experimental Results
 
@@ -220,6 +220,37 @@ Reproduce:
 
     bash scripts/benchmark.sh 10 64 0.001 128 adam
 
+### OpenMP scaling (real MNIST)
+
+Measured on the user's WSL2 machine on December 13, 2026, using the OpenMP implementation. The same 784 → 128 → 10 architecture, 60,000 training examples, 10,000 test examples, batch size 64, 10 epochs and fixed initialization/shuffle seeds were used. SGD learning rate: 0.1; Adam learning rate: 0.001. Three runs per thread count and optimizer (30 runs total), with alternating forward/reverse thread-count order. Timings exclude evaluation. Speedup is relative to the corresponding one-thread median, and efficiency is speedup divided by thread count.
+
+| Threads | SGD median (s) | SGD speedup | SGD efficiency | SGD RSS (KiB) | Adam median (s) | Adam speedup | Adam efficiency | Adam RSS (KiB) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 10.590000 | 1.0000 | 100.00% | 58624 | 17.992600 | 1.0000 | 100.00% | 60160 |
+| 2 | 8.313540 | 1.2738 | 63.69% | 60544 | 14.994700 | 1.1999 | 60.00% | 62208 |
+| 4 | 9.088430 | 1.1652 | 29.13% | 61952 | 17.815700 | 1.0099 | 25.25% | 63488 |
+| 8 | 10.042100 | 1.0546 | 13.18% | 64640 | 20.895300 | 0.8611 | 10.76% | 66304 |
+| 12 | 17.647400 | 0.6001 | 5.00% | 67840 | 35.930200 | 0.5008 | 4.17% | 69504 |
+
+All 15 SGD runs finished with 97.51% test accuracy and loss 0.055803655, and all 15 Adam runs finished with 97.72% and loss 0.020738453 (at the printed precision). The fastest median for both optimizers was at two threads: SGD training time decreased by 21.50% and Adam by 16.66%. Twelve threads instead increased training time. The 5-second SGD optimization target was not reached.
+
+Individual training times (seconds), in repeat order:
+
+| Threads | SGD run 1 | SGD run 2 | SGD run 3 | Adam run 1 | Adam run 2 | Adam run 3 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 10.518234 | 10.590018 | 10.809875 | 17.834663 | 18.177380 | 17.992641 |
+| 2 | 6.814626 | 8.313538 | 10.476261 | 14.552269 | 14.994705 | 17.390201 |
+| 4 | 9.088430 | 9.507879 | 9.072580 | 17.581093 | 17.815686 | 19.563169 |
+| 8 | 8.762021 | 11.031684 | 10.042101 | 29.152815 | 20.895348 | 20.369808 |
+| 12 | 17.087173 | 17.968492 | 17.647353 | 35.930165 | 27.937652 | 50.593409 |
+
+The results show negative scaling at higher thread counts for this workload. Synchronization, gradient-buffer traffic, sequential parameter updates, heterogeneous cores and frequency/scheduling effects are plausible contributors, but their individual costs have not been profiled. The substantial run-to-run variability limits generalization; the exact environment metadata and affinity settings for these runs were not provided. No claim of bit-identical parameters or race freedom is made.
+
+Reproduce:
+
+    bash scripts/benchmark_openmp.sh 10 3 sgd
+    bash scripts/benchmark_openmp.sh 10 3 adam
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -230,7 +261,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, Real MNIST OpenMP scaling, explicit SIMD, PyTorch comparison, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, explicit SIMD, PyTorch comparison, automatic differentiation.
 
 ## License
 
