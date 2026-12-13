@@ -163,6 +163,34 @@ Results are written to results/pytorch/ (or results/pytorch-smoke/ for the synth
 
 Local verification on Linux with PyTorch 2.10.0+cpu: the synthetic fixture (1,000 training and 200 test samples, three epochs, one repetition) passed all four optimizer/thread pairs. The final parameters saved by C and PyTorch were compared directly using the CNNMOD1 binary layout; maximum absolute error was 1.856e-16 (tolerance 1e-8), and both backends achieved 100% synthetic accuracy. This validates the matched setup on the fixture, not real MNIST numerical parity or speed. Real MNIST PyTorch performance is reported in the matched benchmark below.
 
+### Scalar reverse-mode automatic differentiation
+
+The optional scalar tape API in include/autograd.h and src/autograd.c builds a dynamic directed acyclic graph from scalar FP64 expressions. Each node stores its forward value, gradient, two parent IDs and local partial derivatives. Nodes are appended only after their parents exist, so reverse insertion order is a valid reverse topological traversal; no recursive graph walk or separate sort is required. Shared parents accumulate contributions from all paths. ad_backward clears previous gradients, seeds the selected output with one, and applies the chain rule. Time and memory are O(N) for N nodes.
+
+Supported primitives: leaf, add, subtract, multiply, divide, negate, exp, log, constant-exponent pow, ReLU and tanh. ReLU uses derivative zero at zero. Nonfinite values/partials, invalid operands and unsupported domains return AD_INVALID; a backward pass with invalid output or nonfinite accumulated gradient fails. IDs belong to a specific tape and expire on reset/free; stale IDs can alias newly allocated nodes and must not be reused. ad_reset retains allocated capacity, while ad_free releases it. A tape is mutable and must not be shared across threads. Operations are eager; changing parameters requires rebuilding the graph.
+
+Example:
+
+    ADTape t = {0};
+    ADValue x = ad_leaf(&t, 2), y = ad_leaf(&t, 3);
+    ADValue z = ad_add(&t, ad_mul(&t, x, y), x);
+    if (ad_backward(&t, z)) {
+        /* ad_value(&t,z) == 8, ad_grad(&t,x) == 4, ad_grad(&t,y) == 2 */
+    }
+    ad_free(&t);
+
+Run:
+
+    make
+    ./build/test_autograd
+    ./build/autograd_xor
+    make test
+    make sanitize
+
+Local standalone GCC C11 tests of the four new files passed with -Wall -Wextra -Wpedantic -Werror at -O3 and with ASan/UBSan (including leak detection). The composed-function central-difference check (h=1e-5, tolerance 1e-8) had maximum absolute error 3.321354302699e-11. Tests cover shared nodes, repeated backward calls, disconnected outputs, invalid operands/domains, reset and a chain of 100,000 additions without recursion. A 2 → 4 → 1 tanh/linear MLP with 17 parameters trained on the four XOR examples using full-batch SGD (lr=0.05, 3,000 updates) and automatic derivatives only: 4/4 correct, final MSE 5.956386709509e-27. The complete repository test suite after integration has not yet been rerun in the user's environment.
+
+This is a scalar autograd implementation, not tensor-level automatic differentiation. It is separate from the optimized dense network and does not change the MNIST or PyTorch benchmark results. Large scalar graphs have substantial per-operation memory overhead; tensor-level operators and batched differentiation are future work. The XOR result is a small training-set demonstration, not a generalization benchmark.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -370,11 +398,11 @@ The original Linux pre-upload smoke benchmark used 1,000 artificial training and
 
 ## Limitations
 
-CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. No autograd, convolution or full training checkpoints. Optional AVX2/FMA kernels require a supported x86 CPU and OS. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
+CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. Scalar autograd is available as a separate tape API; no tensor-level autograd, convolution or full training checkpoints. Optional AVX2/FMA kernels require a supported x86 CPU and OS. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, tensor-level automatic differentiation.
 
 ## License
 
