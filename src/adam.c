@@ -1,4 +1,5 @@
 #include "nn.h"
+#include "kernels.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -23,11 +24,10 @@ int adam_step(Adam *a,NN *net,double lr,size_t batch){
     size_t k=0;
     for(size_t l=0;l<net->count;l++){
         Layer *p=&net->layers[l];Matrix *param[]={&p->w,&p->b},*grad[]={&p->gw,&p->gb};
-        for(size_t j=0;j<2;j++)for(size_t i=0;i<param[j]->rows*param[j]->cols;i++,k++){
-            double g=grad[j]->data[i]*inv;
-            a->m[k]=a->beta1*a->m[k]+(1-a->beta1)*g;
-            a->v[k]=a->beta2*a->v[k]+(1-a->beta2)*g*g;
-            param[j]->data[i]-=lr*(a->m[k]/c1)/(sqrt(a->v[k]/c2)+a->epsilon);
+        for(size_t j=0;j<2;j++){
+            size_t n=param[j]->rows*param[j]->cols;
+            k_adam(param[j]->data,grad[j]->data,a->m+k,a->v+k,n,lr,inv,a->beta1,a->beta2,c1,c2,a->epsilon);
+            k+=n;
         }
     }
     return 1;
