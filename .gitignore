@@ -2,3 +2,5 @@
 /build-san/
 /data/
 *.part
+
+/models/
