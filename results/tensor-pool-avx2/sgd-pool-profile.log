@@ -1,0 +1,16 @@
+train_samples=60000 test_samples=10000 parameters=101770 epochs=10 batch=64 lr=0.1 optimizer=sgd backend=tensor memory=pool profile=profile
+epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds
+1,0.381005124,0.894267,0.936500,1.194710,0.091328
+2,0.201962415,0.942467,0.948600,1.201648,0.087898
+3,0.150675223,0.956983,0.959900,1.179080,0.089243
+4,0.120441260,0.965700,0.965200,1.205913,0.090469
+5,0.101252423,0.971483,0.968600,1.196592,0.092613
+6,0.087135515,0.975483,0.972200,1.201499,0.087728
+7,0.076636194,0.978667,0.972600,1.207211,0.088464
+8,0.068364580,0.980917,0.974100,1.198885,0.090834
+9,0.061471025,0.982550,0.974500,1.205940,0.085689
+10,0.055803655,0.984900,0.975100,1.316368,0.088702
+final_train_loss=0.055803655 test_accuracy=0.975100 total_train_seconds=12.107845 final_inference_seconds=0.088702 inference_us_per_sample=8.870 parameters=101770
+profile_seconds shuffle=0.005225 normalize=0.457585 reset=0.001562 forward=5.760560 backward=5.038806 grad_copy=0.383931 optimizer=0.456409 other=0.003766 total=12.107845
+profile_nested_seconds buffer_acquire=0.761838 leaf_copy=0.567166 tape_reset=0.000499
+profile_buffers requests=206360 allocations=22 reuses=206338 requested_bytes=22963391680 retained_bytes=2448560

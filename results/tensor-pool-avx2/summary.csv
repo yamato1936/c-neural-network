@@ -1,0 +1,5 @@
+optimizer,memory,median_train_seconds,median_test_accuracy,median_train_loss,median_inference_us_batch64,median_peak_rss_kib,speedup_vs_heap
+sgd,heap,13.071213,0.9751,0.055803655,8.832,62524,1.0
+sgd,pool,13.034946,0.9751,0.055803655,9.239,62464,1.0027822900071854
+adam,heap,16.197753,0.9772,0.020738453,9.651,64120,1.0
+adam,pool,16.68801,0.9772,0.020738453,9.4,64000,0.9706222012091316
