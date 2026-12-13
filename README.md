@@ -113,6 +113,38 @@ Reduction changes floating-point addition order, so bit-identical results across
 
 Local Linux verification: sequential and OpenMP builds passed tests; parallel loss, gradient and parameter-update comparisons for 1, 2 and 4 threads (including batches smaller than the team) passed for SGD and Adam. Maximum observed absolute gradient difference was 2.775557561563e-17 (tolerance 1e-12). OpenMP ASan/UBSan and synthetic SGD/Adam smoke tests passed, and the benchmark script generated valid summaries on a synthetic fixture. These sanitizers do not establish absence of data races. Real MNIST multi-thread performance is reported in the OpenMP scaling benchmark below.
 
+### Optional AVX2/FMA kernels
+
+The portable build remains the default. On x86-64 hosts exposing AVX2 and FMA, compare three build modes:
+
+| SIMD | Description | OpenMP build directory |
+|---|---|---|
+| none | Portable C; compiler default -O3 auto-vectorization | build-omp |
+| auto | C loops with -mavx2 -mfma; compiler auto-vectorization | build-omp-auto |
+| avx2 | Same target flags, plus explicit 256-bit intrinsics | build-omp-avx2 |
+
+Both non-default modes require CPU and OS support for AVX2/FMA; binaries do not perform runtime ISA dispatch. The benchmark script checks Linux CPU flags before building/running these variants. Check flags before manually running a non-default binary. No fast-math, reduced precision or external numerical libraries are used.
+
+The new include/kernels.h implements contiguous FP64 AXPY, addition, dot product, and Adam updates. Four doubles are processed per vector, with unaligned loads/stores and scalar tails. The kernels are used in affine layers, gradient accumulation, hidden-layer backpropagation, SGD, Adam, matrix multiplication and OpenMP gradient reduction. Adam uses vector division and square root, not approximate reciprocals. ReLU and softmax remain unchanged.
+
+    make OPENMP=1 SIMD=avx2 test
+    make OPENMP=1 SIMD=avx2 sanitize
+
+Compare with identical optimizer, hyperparameters and thread count; use fresh benchmark directories to preserve the original OpenMP results:
+
+    for mode in none auto avx2; do
+        SIMD=$mode THREADS="1 2" RESULTS_DIR=results/simd-sgd-$mode bash scripts/benchmark_openmp.sh 10 3 sgd
+    done
+    for mode in none auto avx2; do
+        SIMD=$mode THREADS="1 2" RESULTS_DIR=results/simd-adam-$mode bash scripts/benchmark_openmp.sh 10 3 adam
+    done
+
+The modes run in separate blocks, not interleaved trials. Within each mode the thread order alternates. Compare matching thread counts across modes; the summary's speedup field is relative to that mode's one-thread baseline, not relative to the portable build.
+
+Local Linux (Xeon Platinum 8573C) tests passed for portable, auto-vectorized OpenMP, and explicit AVX2/OpenMP builds. Explicit AVX2/OpenMP ASan/UBSan tests and synthetic SGD/Adam smoke tests passed. Kernel reference tests cover lengths 0 through 33, unaligned buffers, scalar tails, guard elements, and Adam calculations at an absolute tolerance of 1e-12. The explicit AVX2 gradient check had maximum absolute error 1.159448231869e-11; the parallel-vs-sequential gradient comparison had maximum error 5.551115123126e-17. Disassembly confirmed packed FMA instructions. All three benchmark modes generated valid summary CSVs using synthetic IDX data.
+
+FMA and vector dot products can change rounding and summation order. Identical parameters or predictions across different ISA modes are not guaranteed. Real MNIST SIMD performance and accuracy have not yet been measured. These changes do not establish that SIMD improves real-workload performance.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -257,11 +289,11 @@ The original Linux pre-upload smoke benchmark used 1,000 artificial training and
 
 ## Limitations
 
-CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. No autograd, convolution, full training checkpoints or explicit SIMD kernels. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
+CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. No autograd, convolution or full training checkpoints. Optional AVX2/FMA kernels require a supported x86 CPU and OS. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, explicit SIMD, PyTorch comparison, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, real MNIST SIMD benchmarking, PyTorch comparison, automatic differentiation.
 
 ## License
 
