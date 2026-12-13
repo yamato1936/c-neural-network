@@ -18,4 +18,10 @@ size_t nn_parameters(const NN *net);
 /* Load into a zero-initialized or valid NN; failure leaves it unchanged. */
 int nn_save(const NN *net,const char *path);
 int nn_load(NN *net,const char *path);
+/* Adam state is separate from model parameters. Initialize once, free before
+ * reinitializing or replacing the associated network. */
+typedef struct { const Layer *layers; size_t parameters; uint64_t steps; double *m,*v; double beta1,beta2,epsilon,power1,power2; } Adam;
+int adam_init(Adam *a,const NN *net,double beta1,double beta2,double eps);
+void adam_free(Adam *a);
+int adam_step(Adam *a,NN *net,double lr,size_t batch);
 #endif
