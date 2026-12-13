@@ -145,6 +145,24 @@ Local Linux (Xeon Platinum 8573C) tests passed for portable, auto-vectorized Ope
 
 FMA and vector dot products can change rounding and summation order. Identical parameters or predictions across different ISA modes are not guaranteed. Real MNIST SIMD performance and accuracy are reported in the SIMD comparison below.
 
+### PyTorch CPU reference benchmark
+
+Python 3.11+ and a CPU PyTorch installation are optional dependencies for this comparison only. The C library and default build remain independent of Python and PyTorch.
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+    python scripts/benchmark_pytorch.py --smoke --epochs 3 --repeats 1
+    python scripts/benchmark_pytorch.py --epochs 10 --repeats 3
+
+The benchmark uses the same MNIST IDX data, FP64, 784 → 128 → 10 architecture, batch size 64, initial parameters and per-epoch shuffle order. A small C shared library exposes the existing initialization and Fisher-Yates routines through ctypes, so the reference uses the actual C RNG and weights rather than a separate reimplementation. PyTorch Linear stores transposed weight matrices; these are copied before training. Training uses batched Linear/ReLU/softmax-cross-entropy with autograd and standard unfused SGD (lr 0.1) or Adam (lr 0.001, beta1=0.9, beta2=0.999, eps=1e-8; foreach=False, fused=False).
+
+The C configurations are selected from the previous SIMD experiment: auto for SGD, avx2 for Adam, both built with OpenMP. This requires an x86-64 Linux/WSL2 host exposing AVX2 and FMA. By default, each optimizer, one/two-thread setting and backend is measured three times in separate processes (24 training runs); the order of C and PyTorch is reversed in alternating repeats. PyTorch intra-op threads match the requested count, inter-op threads are fixed to one. C inference is sequential; PyTorch is measured both with batch size 1 and 64. Training times include shuffling, gathering/normalization, forward/backward, optimizer updates and online metrics; exclude initialization and evaluation. C uses its existing wall-clock timer, PyTorch a monotonic performance counter. The PyTorch epoch evaluation uses batches of 64, with an additional single-image evaluation after the final epoch. Batch-64 per-image time represents throughput, not single-image latency. RSS includes runtime and data for each process, not merely model memory. Thread semantics, Python overhead, BLAS and autograd are different, so this measures end-to-end implementations, not isolated kernel efficiency. No framework speedup is claimed until real measurements exist.
+
+Results are written to results/pytorch/ (or results/pytorch-smoke/ for the synthetic fixture): environment.txt, per-run logs and RSS files, runs.csv and summary.csv. The speedup_vs_c column is matching C median divided by the backend median; values greater than one mean the backend was faster than C. Use --out to choose a new experiment directory, --threads 1 2 and --optimizers sgd adam to select configurations. Existing files of the same name in the output directory are overwritten.
+
+Local verification on Linux with PyTorch 2.10.0+cpu: the synthetic fixture (1,000 training and 200 test samples, three epochs, one repetition) passed all four optimizer/thread pairs. The final parameters saved by C and PyTorch were compared directly using the CNNMOD1 binary layout; maximum absolute error was 1.856e-16 (tolerance 1e-8), and both backends achieved 100% synthetic accuracy. This validates the matched setup on the fixture, not real MNIST numerical parity or speed. Real MNIST PyTorch performance is not yet measured.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -333,7 +351,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, PyTorch comparison, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, real MNIST PyTorch comparison, automatic differentiation.
 
 ## License
 
