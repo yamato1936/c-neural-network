@@ -208,6 +208,24 @@ Local verification with the four new source/header files and locally reconstruct
 
 Inference time for train_tensor is batch-64 throughput (logits and argmax, including tape construction and normalization), not batch-1 latency; the earlier PyTorch evaluation additionally computes softmax probabilities. Do not interpret the difference as a matched kernel benchmark. No speedup is claimed. Further work includes memory pooling, GEMM blocking, OpenMP tensor operators, arbitrary-rank tensors and a matched three-backend experiment.
 
+### Tensor profiling and reusable buffer pool
+
+The tensor tape supports two memory policies selected on a fresh zero-initialized tape with td_configure(tape, pool, profile). The default remains heap allocation (pool=0), with timing disabled. Pool mode reuses matrix buffers by allocation order, grows individual slots when necessary, zeroes the requested region on acquisition, and releases all retained storage on td_free. td_reset invalidates all node IDs in either mode; in pool mode it retains the buffers and resets the allocation cursor. This is a reusable buffer pool, not a contiguous arena. Leaves still copy data. The training and evaluation tapes are separate, since their graph allocation patterns differ. Pool memory is retained until destruction, so workloads with changing graph shapes may retain more memory than heap mode.
+
+    ./build-avx2/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 sgd pool profile
+
+The optional trailing arguments are heap|pool and off|profile. Existing commands retain heap/off behavior. Profiling reports training-only shuffle, normalization, tape reset, forward (including graph creation, loss and online accuracy), backward, gradient copy, optimizer and residual time. Nested buffer acquisition, leaf copy and tape reset times are diagnostic subsets, not additional stages to sum. Acquisition includes allocation or reuse/zeroing, and heap calloc can defer physical page initialization to later writes. The clock is C11 timespec_get(TIME_UTC), not monotonic; very short measurements and system-clock adjustments can affect timings. Buffer counts refer to successful matrix storage acquisitions, excluding node/slot metadata, dataset and optimizer allocations; retained_bytes is the training pool's allocated data capacity, not process RSS. The profiling runs are separate from timing runs to avoid instrumentation bias.
+
+    make test
+    make sanitize
+    make SIMD=avx2 test
+    make SIMD=avx2 sanitize
+    bash scripts/benchmark_tensor_pool.sh 10 3
+
+The benchmark defaults to AVX2/FMA (override SIMD=none or SIMD=auto), one thread, three repeated heap/pool trials per optimizer, alternating policy order, plus one separately profiled run per optimizer/policy. It records raw logs, GNU time peak RSS, environment and dataset hashes, runs.csv and summary.csv in results/tensor-pool-avx2/. RESULTS_DIR and DATA_DIR override output and IDX data paths. Python 3 is used only for CSV aggregation. Output files with the same names are overwritten.
+
+Local focused tests using the new/modified source files and reconstructed existing portable dependencies (the full repository could not be cloned due to network DNS restrictions) passed with GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror and ASan/UBSan with leak detection. The memory regression test exercised shared gradients, repeated backward, smaller batches, invalid operations and reset: 900 successful storage requests, 900 allocations in heap mode versus 9 allocations and 891 reuses in pool mode. The benchmark script completed on the artificial 1,000/200 IDX fixture (three epochs, one repetition, portable mode). Both optimizers preserved 100% synthetic accuracy and final loss (SGD 0.156424807, Adam 0.187570795) in both memory policies. Each training tape made 1,056 requests: heap allocated 1,056 times, pool allocated 22 times and reused 1,034 buffers, retaining 2,448,560 bytes. All four synthetic training policy/optimizer combinations also passed ASan/UBSan with leak detection. The synthetic single-run speedups (1.37x SGD, 1.21x Adam) are exploratory and not representative of real MNIST. Integrated WSL2 regression, AVX2 testing and real MNIST pool performance remain to be measured.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -444,7 +462,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, tensor memory pooling, GEMM optimization and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real MNIST tensor-pool benchmarking, zero-copy views, GEMM optimization and arbitrary-rank tensors.
 
 ## License
 
