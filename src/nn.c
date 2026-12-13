@@ -1,4 +1,5 @@
 #include "nn.h"
+#include "kernels.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -21,7 +22,7 @@ void nn_free(NN *net) {
 /* Row-vector affine kernel: contiguous weight rows; no per-sample allocation. */
 static void affine(double *restrict a,const double *restrict x,const double *restrict w,const double *restrict b,size_t in,size_t out) {
     memcpy(a,b,out*sizeof(double));
-    for(size_t i=0;i<in;i++) { double v=x[i]; if(v==0.0) continue; const double *row=w+i*out; for(size_t j=0;j<out;j++) a[j]+=v*row[j]; }
+    for(size_t i=0;i<in;i++) { double v=x[i]; if(v==0.0) continue; const double *row=w+i*out; k_axpy(a,row,v,out); }
 }
 const double *nn_forward(NN *net,const double *x) {
     for(size_t l=0;l<net->count;l++) {
@@ -49,16 +50,16 @@ double nn_backward(NN *net,const double *x,size_t y) {
     for(size_t l=net->count;l-->0;) {
         Layer *p=&net->layers[l];size_t in=p->w.rows,out=p->w.cols;
         const double *prev=l?net->layers[l-1].a.data:x;const double *d=p->d.data;
-        for(size_t j=0;j<out;j++) p->gb.data[j]+=d[j];
-        for(size_t i=0;i<in;i++) { double v=prev[i]; if(v==0.0) continue; double *g=p->gw.data+i*out;for(size_t j=0;j<out;j++) g[j]+=v*d[j]; }
+        k_add(p->gb.data,d,out);
+        for(size_t i=0;i<in;i++) { double v=prev[i]; if(v==0.0) continue; double *g=p->gw.data+i*out;k_axpy(g,d,v,out); }
         if(l) { double *pd=net->layers[l-1].d.data;
-            for(size_t i=0;i<in;i++) { double sum=0; if(prev[i]>0) { const double *w=p->w.data+i*out;for(size_t j=0;j<out;j++) sum+=w[j]*d[j]; } pd[i]=sum; }
+            for(size_t i=0;i<in;i++) { double sum=0; if(prev[i]>0) { const double *w=p->w.data+i*out;sum=k_dot(w,d,out); } pd[i]=sum; }
         }
     }
     return loss;
 }
 void nn_step(NN *net,double lr,size_t batch) { if(!batch)return;double k=lr/(double)batch;
-    for(size_t l=0;l<net->count;l++) { Layer *p=&net->layers[l];for(size_t i=0;i<p->w.rows*p->w.cols;i++) p->w.data[i]-=k*p->gw.data[i];for(size_t j=0;j<p->w.cols;j++) p->b.data[j]-=k*p->gb.data[j]; }
+    for(size_t l=0;l<net->count;l++) { Layer *p=&net->layers[l];k_axpy(p->w.data,p->gw.data,-k,p->w.rows*p->w.cols);k_axpy(p->b.data,p->gb.data,-k,p->w.cols); }
 }
 size_t nn_argmax(const double *p,size_t n) { size_t j=0;for(size_t i=1;i<n;i++) if(p[i]>p[j]) j=i;return j; }
 size_t nn_predict(NN *net,const double *x) { return nn_argmax(nn_forward(net,x),net->layers[net->count-1].w.cols); }
