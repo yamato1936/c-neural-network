@@ -13,6 +13,7 @@ A CPU-only educational neural network library in C11, using only the C standard 
 - Matrix, XOR, gradient, numerical stability, IDX tests and sanitizers.
 - Versioned binary model serialization and standalone MNIST inference.
 - Adam optimizer with bias-corrected first and second moment estimates; SGD remains the default.
+- Optional OpenMP mini-batch parallelism with private worker gradients and scaling benchmarks.
 
 ## Mathematical Foundations
 
@@ -94,6 +95,23 @@ The CLI uses beta1=0.9, beta2=0.999, epsilon=1e-8. Optimizer state is allocated 
     bash scripts/benchmark.sh 10 64 0.001 128 adam
 
 SGD remains the default. Adam logs use results/mnist-adam-* and do not overwrite the SGD baseline. The script omits the hostname from newly generated environment logs.
+
+### Optional OpenMP mini-batch training
+
+The default build is dependency-free C11. The optional OpenMP build uses the compiler's OpenMP runtime and a separate build directory.
+
+    make OPENMP=1
+    make OPENMP=1 test
+    make OPENMP=1 sanitize
+    bash scripts/benchmark_openmp.sh 10 3 sgd
+
+The benchmark arguments are epochs, repetitions, and optimizer. By default it tests 1, 2, 4, 8 and 12 threads, reverses order on alternating repetitions, and writes raw logs, environment metadata, per-run metrics and median summaries to results/openmp-sgd/. Use THREADS="1 2 4" to override the thread list (1 must be first). Use adam as the third argument for a separate Adam experiment. Use RESULTS_DIR to avoid overwriting existing experiment logs. The script requires a compatible compiler and OpenMP runtime, GNU time, Bash, awk and coreutils.
+
+The optional final CLI argument to train_mnist is the thread count, default 1. One thread uses the existing sequential path. For more than one thread, weights and biases are shared read-only during a batch, while each worker has private activation, delta and gradient arrays. Workers process disjoint samples, synchronize, and reduce gradients in disjoint contiguous slices. Parameter updates occur only after all workers finish; both SGD and Adam are supported. An unavailable requested team size causes the batch to fail rather than silently benchmarking fewer threads. The workspace borrows the network parameters and must be freed before replacing/freeing the network.
+
+Reduction changes floating-point addition order, so bit-identical results across thread counts are not guaranteed. Extra memory scales with thread count (roughly one FP64 gradient per parameter per worker plus scratch buffers). Evaluation/inference, input normalization and optimizer updates remain sequential. Speedup is median training time at one thread divided by median training time at p threads; efficiency is speedup/p. The small network and batch size may limit scaling because synchronization and memory traffic can dominate.
+
+Local Linux verification: sequential and OpenMP builds passed tests; parallel loss, gradient and parameter-update comparisons for 1, 2 and 4 threads (including batches smaller than the team) passed for SGD and Adam. Maximum observed absolute gradient difference was 2.775557561563e-17 (tolerance 1e-12). OpenMP ASan/UBSan and synthetic SGD/Adam smoke tests passed, and the benchmark script generated valid summaries on a synthetic fixture. These sanitizers do not establish absence of data races. Real MNIST multi-thread performance has not yet been measured; no speedup is claimed.
 
 ## Experimental Results
 
@@ -208,11 +226,11 @@ The original Linux pre-upload smoke benchmark used 1,000 artificial training and
 
 ## Limitations
 
-CPU-only dense layers, double precision, sequential sample-wise gradient accumulation. No autograd, convolution, full training checkpoints or explicit SIMD/OpenMP. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
+CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. No autograd, convolution, full training checkpoints or explicit SIMD kernels. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, Real MNIST OpenMP scaling, explicit SIMD, PyTorch comparison, automatic differentiation.
 
 ## License
 
