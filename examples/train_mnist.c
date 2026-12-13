@@ -9,7 +9,7 @@ static double now(void) { struct timespec t; if(timespec_get(&t,TIME_UTC)!=TIME_
 static int number(const char *s,size_t *v) { char *e;errno=0;if(*s<'0'||*s>'9')return 0;unsigned long long x=strtoull(s,&e,10);if(errno||*e||!x||x>SIZE_MAX)return 0;*v=(size_t)x;return 1; }
 static double evaluate(NN *net,const MNIST *d,double *seconds) { double x[784],start=now();size_t correct=0;for(size_t i=0;i<d->count;i++){mnist_normalize(d,i,x);correct+=nn_predict(net,x)==d->labels[i];}*seconds=now()-start;return (double)correct/(double)d->count; }
 int main(int argc,char **argv) {
-    if(argc<5||argc>9){fprintf(stderr,"Usage: %s TRAIN_IMAGES TRAIN_LABELS TEST_IMAGES TEST_LABELS [epochs=10] [batch=64] [lr=0.1] [hidden=128]\n",argv[0]);return 1;}
+    if(argc<5||argc>10){fprintf(stderr,"Usage: %s TRAIN_IMAGES TRAIN_LABELS TEST_IMAGES TEST_LABELS [epochs=10] [batch=64] [lr=0.1] [hidden=128] [model_path]\n",argv[0]);return 1;}
     size_t epochs=10,batch=64,hidden=128;double lr=0.1;char *end;
     if((argc>5&&!number(argv[5],&epochs))||(argc>6&&!number(argv[6],&batch))||(argc>8&&!number(argv[8],&hidden)))return 1;
     if(argc>7){lr=strtod(argv[7],&end);if(end==argv[7]||*end||!isfinite(lr)||lr<=0)return 1;}
@@ -30,6 +30,9 @@ int main(int argc,char **argv) {
         double elapsed=now()-start;train_seconds+=elapsed;loss/=train.count;acc=evaluate(&net,&test,&eval_seconds);
         printf("%zu,%.9f,%.6f,%.6f,%.6f,%.6f\n",ep+1,loss,(double)correct/train.count,acc,elapsed,eval_seconds);fflush(stdout);
     }
-    printf("final_train_loss=%.9f test_accuracy=%.6f total_train_seconds=%.6f final_inference_seconds=%.6f inference_us_per_sample=%.3f parameters=%zu\n",loss,acc,train_seconds,eval_seconds,1e6*eval_seconds/test.count,nn_parameters(&net));rc=0;
+    printf("final_train_loss=%.9f test_accuracy=%.6f total_train_seconds=%.6f final_inference_seconds=%.6f inference_us_per_sample=%.3f parameters=%zu\n",loss,acc,train_seconds,eval_seconds,1e6*eval_seconds/test.count,nn_parameters(&net));
+    if(argc>9&&!nn_save(&net,argv[9])){fprintf(stderr,"Cannot save model\n");goto done;}
+    if(argc>9)printf("saved_model=%s\n",argv[9]);
+    rc=0;
  done: free(indices);nn_free(&net);mnist_free(&train);mnist_free(&test);return rc;
 }
