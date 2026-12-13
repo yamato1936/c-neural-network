@@ -28,7 +28,7 @@ $$L=-\log p_y=(m-z_y)+\log\sum_k e^{z_k-m}$$
 
 Backpropagation:
 
-$$\delta_L=p-\operatorname{onehot}(y)$$
+$$\delta_L=p-\mathrm{onehot}(y)$$
 
 $$\delta_l=(\delta_{l+1}W_{l+1}^{\mathsf T})\odot\mathbf{1}_{z_l>0}$$
 
