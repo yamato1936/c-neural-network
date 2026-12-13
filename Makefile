@@ -5,8 +5,8 @@ CPPFLAGS += -Iinclude
 LDLIBS += -lm
 BUILD ?= build
 LIB := $(BUILD)/libcnn.a
-OBJS := $(addprefix $(BUILD)/,matrix.o nn.o mnist.o)
-BINS := $(addprefix $(BUILD)/,train_mnist xor test_matrix test_gradient test_idx)
+OBJS := $(addprefix $(BUILD)/,matrix.o nn.o mnist.o model.o)
+BINS := $(addprefix $(BUILD)/,train_mnist infer_mnist xor test_matrix test_gradient test_idx test_model)
 .PHONY: all test sanitize smoke clean
 all: $(BINS)
 $(BUILD):
@@ -24,9 +24,11 @@ test: all
 	$(BUILD)/test_gradient
 	$(BUILD)/test_idx $(BUILD)/test-images $(BUILD)/test-labels
 	$(BUILD)/xor
+	$(BUILD)/test_model $(BUILD)/test-model.bin
 smoke: all
 	$(BUILD)/test_idx $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels
-	$(BUILD)/train_mnist $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 64 0.1 128
+	$(BUILD)/train_mnist $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 64 0.1 128 $(BUILD)/synthetic-model.bin
+	$(BUILD)/infer_mnist $(BUILD)/synthetic-model.bin $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels
 sanitize:
 	$(MAKE) BUILD=build-san CFLAGS='-O1 -g -std=c11 -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie' LDFLAGS='-fsanitize=address,undefined -no-pie' all
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 $(MAKE) BUILD=build-san test smoke
