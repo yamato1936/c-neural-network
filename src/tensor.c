@@ -8,20 +8,21 @@ struct TDNode { Matrix v,g,aux; TDValue a,b; Op op; int req; };
 static int valid(const TDTape *t,TDValue a){return t&&a<t->count;}
 static size_t num(const Matrix *m){return m->rows*m->cols;}
 static int finite_matrix(const Matrix *m){for(size_t i=0;i<num(m);i++)if(!isfinite(m->data[i]))return 0;return 1;}
-static void release(TDNode *p){mat_free(&p->v);mat_free(&p->g);mat_free(&p->aux);}
-void td_reset(TDTape *t){if(t){for(size_t i=0;i<t->count;i++)release(&t->nodes[i]);t->count=0;}}
-void td_free(TDTape *t){if(t){td_reset(t);free(t->nodes);*t=(TDTape){0};}}
+static void release(TDTape *t,TDNode *p){td_memory_release(&t->memory,&p->v);td_memory_release(&t->memory,&p->g);td_memory_release(&t->memory,&p->aux);}
+int td_configure(TDTape *t,int pool,int profile){if(!t||t->nodes||t->memory.slots||t->count)return 0;t->memory.pool=!!pool;t->memory.profile=!!profile;return 1;}
+void td_reset(TDTape *t){if(t){double start=t->memory.profile?td_clock():0;if(!t->memory.pool)for(size_t i=0;i<t->count;i++)release(t,&t->nodes[i]);t->count=0;td_memory_reset(&t->memory);if(t->memory.profile)t->memory.stats.reset_seconds+=td_clock()-start;}}
+void td_free(TDTape *t){if(t){td_reset(t);td_memory_free(&t->memory);free(t->nodes);*t=(TDTape){0};}}
 const Matrix *td_value(const TDTape *t,TDValue a){return valid(t,a)?&t->nodes[a].v:NULL;}
 const Matrix *td_grad(const TDTape *t,TDValue a){return valid(t,a)&&t->nodes[a].req?&t->nodes[a].g:NULL;}
 static TDValue alloc_node(TDTape *t,size_t r,size_t c,Op op,TDValue a,TDValue b,int req){
     if(!t)return TD_INVALID;
     if(t->count==t->capacity){size_t lim=SIZE_MAX/sizeof(TDNode),cap=t->capacity;if(cap==lim)return TD_INVALID;cap=cap?(cap>lim/2?lim:cap*2):16;TDNode *p=realloc(t->nodes,cap*sizeof(*p));if(!p)return TD_INVALID;t->nodes=p;t->capacity=cap;}
     TDNode p={0};p.op=op;p.a=a;p.b=b;p.req=!!req;
-    if(!mat_init(&p.v,r,c)||(p.req&&!mat_init(&p.g,r,c))){release(&p);return TD_INVALID;}
+    if(!td_memory_alloc(&t->memory,&p.v,r,c)||(p.req&&!td_memory_alloc(&t->memory,&p.g,r,c))){release(t,&p);return TD_INVALID;}
     TDValue id=t->count++;t->nodes[id]=p;return id;
 }
-static TDValue finish(TDTape *t,TDValue id){if(!finite_matrix(&t->nodes[id].v)){release(&t->nodes[id]);t->count--;return TD_INVALID;}return id;}
-TDValue td_leaf(TDTape *t,size_t r,size_t c,const double *data,int req){if(!data)return TD_INVALID;TDValue id=alloc_node(t,r,c,LEAF,TD_INVALID,TD_INVALID,req);if(id==TD_INVALID)return id;Matrix *v=&t->nodes[id].v;memcpy(v->data,data,num(v)*sizeof(double));return finish(t,id);}
+static TDValue finish(TDTape *t,TDValue id){if(!finite_matrix(&t->nodes[id].v)){release(t,&t->nodes[id]);t->count--;return TD_INVALID;}return id;}
+TDValue td_leaf(TDTape *t,size_t r,size_t c,const double *data,int req){if(!data)return TD_INVALID;TDValue id=alloc_node(t,r,c,LEAF,TD_INVALID,TD_INVALID,req);if(id==TD_INVALID)return id;Matrix *v=&t->nodes[id].v;double start=t->memory.profile?td_clock():0;memcpy(v->data,data,num(v)*sizeof(double));if(t->memory.profile)t->memory.stats.leaf_copy_seconds+=td_clock()-start;return finish(t,id);}
 static TDValue binary(TDTape *t,TDValue a,TDValue b,Op op){
     if(!valid(t,a)||!valid(t,b))return TD_INVALID;
     size_t r=t->nodes[a].v.rows,c=t->nodes[a].v.cols,br=t->nodes[b].v.rows,bc=t->nodes[b].v.cols;
@@ -56,7 +57,7 @@ TDValue td_cross_entropy(TDTape *t,TDValue a,const size_t *labels,size_t n){
     size_t c=t->nodes[a].v.cols;for(size_t i=0;i<n;i++)if(labels[i]>=c)return TD_INVALID;
     TDValue id=alloc_node(t,1,1,CE,a,TD_INVALID,t->nodes[a].req);if(id==TD_INVALID)return id;
     TDNode *p=&t->nodes[id];Matrix *x=&t->nodes[a].v;
-    if(p->req&&!mat_init(&p->aux,n,c)){release(p);t->count--;return TD_INVALID;}
+    if(p->req&&!td_memory_alloc(&t->memory,&p->aux,n,c)){release(t,p);t->count--;return TD_INVALID;}
     for(size_t i=0;i<n;i++){const double *row=x->data+i*c;double m=row[0],s=0;for(size_t j=1;j<c;j++)if(row[j]>m)m=row[j];for(size_t j=0;j<c;j++)s+=exp(row[j]-m);p->v.data[0]+=((m-row[labels[i]])+log(s))/n;
         if(p->req)for(size_t j=0;j<c;j++)p->aux.data[i*c+j]=(exp(row[j]-m)/s-(j==labels[i]))/n;}
     return finish(t,id);
