@@ -12,6 +12,7 @@ A CPU-only educational neural network library in C11, using only the C standard 
 - MNIST IDX loader, normalization, shuffling, per-epoch metrics.
 - Matrix, XOR, gradient, numerical stability, IDX tests and sanitizers.
 - Versioned binary model serialization and standalone MNIST inference.
+- Adam optimizer with bias-corrected first and second moment estimates; SGD remains the default.
 
 ## Mathematical Foundations
 
@@ -76,9 +77,23 @@ Arguments: epochs, batch size, learning rate, hidden width. Initialization and s
     ./build/train_mnist data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 64 0.1 128 models/mnist.bin
     ./build/infer_mnist models/mnist.bin data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte
 
-The optional final training argument is a model path. The inference executable loads the model without retraining. The C API exposes nn_save and nn_load; the latter accepts a zero-initialized or valid NN and leaves it unchanged on failure.
+The optional model path follows the hidden width; use `-` to skip saving. An optional optimizer name (`sgd` or `adam`) follows it. The inference executable loads the model without retraining. The C API exposes nn_save and nn_load; the latter accepts a zero-initialized or valid NN and leaves it unchanged on failure.
 
 CNNMOD1 is a versioned binary format: eight magic bytes, a little-endian unsigned 64-bit width count, the layer widths, then row-major weights and biases for each layer encoded as little-endian IEEE binary64. It supports up to 64 widths and 10 million parameters. The default MNIST model occupies 814,200 bytes (40-byte header + 101,770 × 8 bytes). The format stores only architecture and parameters, not RNG state or training progress; it is not a complete training checkpoint. It has no checksum or atomic-write guarantee.
+
+### Adam optimizer
+
+Adam uses batch-mean gradients $g_t$, exponential moving averages and bias correction:
+
+$m_t=\beta_1m_{t-1}+(1-\beta_1)g_t,\qquad v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2$
+
+$\theta_t=\theta_{t-1}-\eta\frac{m_t/(1-\beta_1^t)}{\sqrt{v_t/(1-\beta_2^t)}+\epsilon}$
+
+The CLI uses beta1=0.9, beta2=0.999, epsilon=1e-8. Optimizer state is allocated only for Adam and requires two doubles per parameter (1,628,320 bytes for the default model, excluding metadata). Initialize it once and free it before replacing the associated network. Model files do not store optimizer state.
+
+    bash scripts/benchmark.sh 10 64 0.001 128 adam
+
+SGD remains the default. Adam logs use results/mnist-adam-* and do not overwrite the SGD baseline. The script omits the hostname from newly generated environment logs.
 
 ## Experimental Results
 
@@ -95,7 +110,9 @@ Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were rep
 
 Gradient check uses central finite differences (step 1e-5) on batch-mean loss.
 
-Serialization tests passed locally on Linux, including bit-identical XOR weights, biases and prediction probabilities after reload; rejection of malformed headers, invalid dimensions, NaN parameters, truncated files and trailing bytes; and preservation of the previous model when loading fails. Synthetic IDX training and independent inference both achieved 200/200 correct after saving/loading, including under ASan and UBSan. Real MNIST reload has not yet been measured.
+Serialization tests passed locally on Linux, including bit-identical XOR weights, biases and prediction probabilities after reload; rejection of malformed headers, invalid dimensions, NaN parameters, truncated files and trailing bytes; and preservation of the previous model when loading fails. Synthetic IDX training and independent inference both achieved 200/200 correct after saving/loading, including under ASan and UBSan. Real MNIST serialization was reproduced on WSL2: training and independent reload inference both achieved 9,751/10,000 correct (97.51%); training took 10.601563 s and independent inference took 0.081531 s (8.153 us/image). The user's `ls -lh` reported a 796K model file.
+
+Adam reference-update tests passed for three updates on four parameters, with absolute tolerance 1e-12. Adam XOR achieved 4/4 correct with loss 0.000400745201 after 1,000 full-batch updates at learning rate 0.01. All tests and synthetic SGD/Adam training passed under ASan and UBSan in the local Linux environment. Real MNIST Adam performance has not yet been measured.
 
 ## Benchmark
 
@@ -154,11 +171,11 @@ The original Linux pre-upload smoke benchmark used 1,000 artificial training and
 
 ## Limitations
 
-CPU-only dense layers, double precision, sequential sample-wise gradient accumulation. No autograd, convolution, full training checkpoints, Adam or explicit SIMD/OpenMP. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
+CPU-only dense layers, double precision, sequential sample-wise gradient accumulation. No autograd, convolution, full training checkpoints or explicit SIMD/OpenMP. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
 
 ## Future Work
 
-Adam, full training checkpoints, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
+Real MNIST Adam/SGD comparison, full training checkpoints, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
 
 ## License
 
