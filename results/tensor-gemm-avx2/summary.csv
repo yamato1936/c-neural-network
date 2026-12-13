@@ -1,0 +1,5 @@
+optimizer,kernel,median_train_seconds,median_test_accuracy,median_train_loss,median_inference_us_batch64,median_peak_rss_kib,speedup_vs_plain
+sgd,plain,14.420851,0.9751,0.055803655,10.746,62532,1.0
+sgd,blocked,13.222523,0.9751,0.055803655,9.8,62524,1.0906277871477328
+adam,plain,17.278973,0.9772,0.020738453,10.077,64124,1.0
+adam,blocked,16.75578,0.9772,0.020738453,9.536,64120,1.0312246281581638
