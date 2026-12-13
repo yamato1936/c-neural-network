@@ -1,5 +1,6 @@
 #include "tensor.h"
 #include "kernels.h"
+#include "gemm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -10,6 +11,7 @@ static size_t num(const Matrix *m){return m->rows*m->cols;}
 static int finite_matrix(const Matrix *m){for(size_t i=0;i<num(m);i++)if(!isfinite(m->data[i]))return 0;return 1;}
 static void release(TDTape *t,TDNode *p){td_memory_release(&t->memory,&p->v);td_memory_release(&t->memory,&p->g);td_memory_release(&t->memory,&p->aux);}
 int td_configure(TDTape *t,int pool,int profile){if(!t||t->nodes||t->memory.slots||t->count)return 0;t->memory.pool=!!pool;t->memory.profile=!!profile;return 1;}
+int td_set_gemm(TDTape *t,int blocked){if(!t||t->nodes||t->count)return 0;t->blocked=!!blocked;return 1;}
 void td_reset(TDTape *t){if(t){double start=t->memory.profile?td_clock():0;if(!t->memory.pool)for(size_t i=0;i<t->count;i++)release(t,&t->nodes[i]);t->count=0;td_memory_reset(&t->memory);if(t->memory.profile)t->memory.stats.reset_seconds+=td_clock()-start;}}
 void td_free(TDTape *t){if(t){td_reset(t);td_memory_free(&t->memory);free(t->nodes);*t=(TDTape){0};}}
 const Matrix *td_value(const TDTape *t,TDValue a){return valid(t,a)?&t->nodes[a].v:NULL;}
@@ -29,7 +31,7 @@ static TDValue binary(TDTape *t,TDValue a,TDValue b,Op op){
     if(op==MM){if(c!=br)return TD_INVALID;c=bc;}else if(op==BIAS){if(br!=1||bc!=c)return TD_INVALID;}else if(r!=br||c!=bc)return TD_INVALID;
     TDValue id=alloc_node(t,r,c,op,a,b,t->nodes[a].req||t->nodes[b].req);if(id==TD_INVALID)return id;
     Matrix *x=&t->nodes[a].v,*y=&t->nodes[b].v,*z=&t->nodes[id].v;
-    if(op==MM){for(size_t i=0;i<r;i++)for(size_t k=0;k<x->cols;k++){double v=x->data[i*x->cols+k];if(v!=0)k_axpy(z->data+i*c,y->data+k*c,v,c);}}
+    if(op==MM){double start=t->memory.profile?td_clock():0;gemm_forward(z->data,x->data,y->data,r,x->cols,c,t->blocked);if(t->memory.profile){t->gemm_forward_seconds+=td_clock()-start;t->gemm_forward_calls++;}}
     else for(size_t i=0;i<num(z);i++){double u=x->data[i],v=y->data[op==BIAS?i%c:i];switch(op){case ADD:case BIAS:z->data[i]=u+v;break;case SUB:z->data[i]=u-v;break;case MUL:z->data[i]=u*v;break;case DIV:z->data[i]=u/v;break;default:break;}}
     return finish(t,id);
 }
@@ -68,7 +70,7 @@ int td_backward(TDTape *t,TDValue loss){
     t->nodes[loss].g.data[0]=1;
     for(size_t i=loss+1;i-->0;){TDNode *p=&t->nodes[i];if(!p->req||p->op==LEAF)continue;
         TDNode *a=&t->nodes[p->a],*b=p->b==TD_INVALID?NULL:&t->nodes[p->b];double *g=p->g.data,*ga=a->g.data,*gb=b?b->g.data:NULL;const double *x=a->v.data,*y=b?b->v.data:NULL;size_t r=p->v.rows,c=p->v.cols;
-        if(p->op==MM){size_t kmax=a->v.cols;for(size_t row=0;row<r;row++)for(size_t k=0;k<kmax;k++){if(ga)ga[row*kmax+k]+=k_dot(g+row*c,y+k*c,c);if(gb&&x[row*kmax+k]!=0)k_axpy(gb+k*c,g+row*c,x[row*kmax+k],c);}}
+        if(p->op==MM){double start=t->memory.profile?td_clock():0;gemm_backward(ga,gb,x,y,g,r,a->v.cols,c,t->blocked);if(t->memory.profile){t->gemm_backward_seconds+=td_clock()-start;t->gemm_backward_calls++;}}
         else if(p->op==CE){if(ga)k_axpy(ga,p->aux.data,g[0],num(&a->v));}
         else if(p->op==SUM||p->op==MEAN){if(ga){double v=g[0]/(p->op==MEAN?num(&a->v):1);for(size_t j=0;j<num(&a->v);j++)ga[j]+=v;}}
         else for(size_t j=0;j<num(&p->v);j++){double da=0,db=0;size_t k=p->op==BIAS?j%c:j;if(g[j]==0)continue;switch(p->op){case ADD:case BIAS:da=g[j];db=g[j];break;case SUB:da=g[j];db=-g[j];break;case MUL:da=g[j]*y[k];db=g[j]*x[j];break;case DIV:da=g[j]/y[k];db=-da*(x[j]/y[k]);break;case RELU:da=x[j]>0?g[j]:0;break;case TANH:da=g[j]*(1-p->v.data[j]*p->v.data[j]);break;default:break;}if(ga)ga[j]+=da;if(gb)gb[k]+=db;}
