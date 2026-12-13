@@ -11,6 +11,7 @@ A CPU-only educational neural network library in C11, using only the C standard 
 - Manual backpropagation, mini-batch SGD, He and Xavier initialization.
 - MNIST IDX loader, normalization, shuffling, per-epoch metrics.
 - Matrix, XOR, gradient, numerical stability, IDX tests and sanitizers.
+- Versioned binary model serialization and standalone MNIST inference.
 
 ## Mathematical Foundations
 
@@ -69,6 +70,16 @@ For Clang: make clean && make CC=clang
 
 Arguments: epochs, batch size, learning rate, hidden width. Initialization and shuffle seeds: 42 and 123. The canonical MNIST split has 60,000 training and 10,000 test images.
 
+### Save a trained model and run inference
+
+    mkdir -p models
+    ./build/train_mnist data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 64 0.1 128 models/mnist.bin
+    ./build/infer_mnist models/mnist.bin data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte
+
+The optional final training argument is a model path. The inference executable loads the model without retraining. The C API exposes nn_save and nn_load; the latter accepts a zero-initialized or valid NN and leaves it unchanged on failure.
+
+CNNMOD1 is a versioned binary format: eight magic bytes, a little-endian unsigned 64-bit width count, the layer widths, then row-major weights and biases for each layer encoded as little-endian IEEE binary64. It supports up to 64 widths and 10 million parameters. The default MNIST model occupies 814,200 bytes (40-byte header + 101,770 × 8 bytes). The format stores only architecture and parameters, not RNG state or training progress; it is not a complete training checkpoint. It has no checksum or atomic-write guarantee.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -83,6 +94,8 @@ Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were rep
 | ASan + UBSan | PASS on tests and synthetic training |
 
 Gradient check uses central finite differences (step 1e-5) on batch-mean loss.
+
+Serialization tests passed locally on Linux, including bit-identical XOR weights, biases and prediction probabilities after reload; rejection of malformed headers, invalid dimensions, NaN parameters, truncated files and trailing bytes; and preservation of the previous model when loading fails. Synthetic IDX training and independent inference both achieved 200/200 correct after saving/loading, including under ASan and UBSan. Real MNIST reload has not yet been measured.
 
 ## Benchmark
 
@@ -141,11 +154,11 @@ The original Linux pre-upload smoke benchmark used 1,000 artificial training and
 
 ## Limitations
 
-CPU-only dense layers, double precision, sequential sample-wise gradient accumulation. No autograd, convolution, checkpoints, Adam or explicit SIMD/OpenMP. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
+CPU-only dense layers, double precision, sequential sample-wise gradient accumulation. No autograd, convolution, full training checkpoints, Adam or explicit SIMD/OpenMP. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
 
 ## Future Work
 
-Model serialization, Adam, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
+Adam, full training checkpoints, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
 
 ## License
 
