@@ -7,3 +7,8 @@
 
 /build-omp/
 /build-san-omp/
+
+/build-*-auto/
+/build-*-avx2/
+/build-auto/
+/build-avx2/
