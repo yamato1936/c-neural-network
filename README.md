@@ -71,7 +71,7 @@ Arguments: epochs, batch size, learning rate, hidden width. Initialization and s
 
 ## Experimental Results
 
-Local Linux x86-64 pre-upload run: GCC 14.2.0, Intel Xeon Platinum 8573C.
+Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
 
 | Test | Result |
 |---|---|
@@ -86,19 +86,58 @@ Gradient check uses central finite differences (step 1e-5) on batch-mean loss.
 
 ## Benchmark
 
-**Synthetic IDX fixture, not MNIST.** 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1.
+### MNIST (real dataset)
 
-| Metric | Synthetic fixture | Real MNIST |
-|---|---:|---|
-| Test accuracy | 100% | Not measured |
-| Final training loss | 0.156424807 | Not measured |
-| Training time excluding evaluation | 0.024800 s | Not measured |
-| Final inference time | 0.000746 s | Not measured |
-| Inference per sample | 3.728 us | Not measured |
-| Peak process RSS | 3328 KiB | Not measured |
-| Parameters | 101770 | 101770 (architecture) |
+**97.51% test accuracy, 10.76 s training time, 8.17 us/image inference on a CPU.**
 
-The execution environment could not download real MNIST. The 95% target remains unverified. Run the benchmark script to record real measurements, dataset SHA-256 hashes, gradient error, environment, and per-epoch results under results/. Inference includes normalization and prediction; training includes shuffling and updates but excludes evaluation.
+Measured on December 13, 2026 (UTC), using the implementation at commit f0fe018. Single run on an Intel Core i7-1355U, WSL2 Linux x86-64 (12 logical CPUs exposed), GCC 15.2.0, -O3, double precision, sequential execution. Architecture: 784 → 128 → 10. Training: 60,000 examples, 10 epochs, batch size 64, learning rate 0.1; test: 10,000 examples. Initialization seed 42, shuffle seed 123.
+
+| Metric | Measured value |
+|---|---:|
+| Test accuracy | 97.51% (9,751/10,000) |
+| Final epoch training accuracy (online) | 98.49% |
+| Final epoch mean training cross-entropy | 0.055803655 |
+| Total training time (excluding evaluation) | 10.762058 s |
+| Full process wall time | 11.62 s |
+| Final test inference time (10,000 images) | 0.081664 s |
+| Mean inference time per image | 8.166 us |
+| Peak process RSS (including dataset) | 58,112 KiB (56.75 MiB) |
+| Trainable parameters | 101,770 |
+| Maximum absolute gradient check error (39-parameter test network) | 1.159448231869e-11 |
+
+| Epoch | Training loss | Training accuracy | Test accuracy | Training time (s) | Inference time (s) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.381005124 | 89.4267% | 93.65% | 1.024019 | 0.080831 |
+| 2 | 0.201962415 | 94.2467% | 94.86% | 1.020805 | 0.079248 |
+| 3 | 0.150675223 | 95.6983% | 95.99% | 1.040846 | 0.082610 |
+| 4 | 0.120441260 | 96.5700% | 96.52% | 1.041288 | 0.079366 |
+| 5 | 0.101252423 | 97.1483% | 96.86% | 1.027711 | 0.077901 |
+| 6 | 0.087135515 | 97.5483% | 97.22% | 1.111288 | 0.080866 |
+| 7 | 0.076636194 | 97.8667% | 97.26% | 1.092023 | 0.082473 |
+| 8 | 0.068364580 | 98.0917% | 97.41% | 1.071932 | 0.094626 |
+| 9 | 0.061471025 | 98.2550% | 97.45% | 1.180677 | 0.079360 |
+| 10 | 0.055803655 | 98.4900% | 97.51% | 1.151470 | 0.081664 |
+
+The pre-specified 95% accuracy target was exceeded at epoch 3. Training loss and accuracy are accumulated online as parameters are updated, not recomputed on the final model. Inference includes input normalization, forward pass and classification. The reported latency is an average over a sequential test pass, not an isolated latency distribution. RSS covers the entire process, not just model parameters. No comparison against an external framework or performance speedup is claimed.
+
+Reproduce with:
+
+    make
+    make test
+    make sanitize
+    bash scripts/download_mnist.sh
+    bash scripts/benchmark.sh 10 64 0.1 128
+
+Dataset SHA-256 (uncompressed IDX files):
+
+    ba891046e6505d7aadcbbe25680a0738ad16aec93bde7f9b65e87a2fc25776db  train-images-idx3-ubyte
+    65a50cbbf4e906d70832878ad85ccda5333a97f0f4c3dd2ef09a8a9eef7101c5  train-labels-idx1-ubyte
+    0fa7898d509279e482958e8ce81c8e77db3f2f8254e26661ceb7762c4d494ce7  t10k-images-idx3-ubyte
+    ff7bcfd416de33731a308c3f266cc351222c34898ecbeaf847f06e48f7ec33f2  t10k-labels-idx1-ubyte
+
+### Synthetic smoke benchmark (not MNIST)
+
+The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
 
 ## Limitations
 
@@ -106,7 +145,7 @@ CPU-only dense layers, double precision, sequential sample-wise gradient accumul
 
 ## Future Work
 
-Real MNIST benchmark, model serialization, Adam, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
+Model serialization, Adam, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
 
 ## License
 
