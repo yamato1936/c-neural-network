@@ -191,6 +191,23 @@ Local standalone GCC C11 tests of the four new files passed with -Wall -Wextra -
 
 This is a scalar autograd implementation, not tensor-level automatic differentiation. It is separate from the optimized dense network and does not change the MNIST or PyTorch benchmark results. Large scalar graphs have substantial per-operation memory overhead; tensor-level operators and batched differentiation are future work. The XOR result is a small training-set demonstration, not a generalization benchmark.
 
+### Matrix-level (rank-2 tensor) autograd
+
+The separate tensor.h / tensor.c API implements an eager FP64 tape for rank-2 matrices. Supported operations: matrix multiplication, same-shape elementwise add/subtract/multiply/divide, row-bias broadcasting, ReLU, tanh, sum, mean and stable batch-mean softmax cross entropy. Each operator is a graph node, not each scalar arithmetic operation. Gradients are accumulated in reverse insertion order; shared inputs are supported. Matrix multiplication uses the existing contiguous SIMD-capable AXPY/dot kernels. ReLU derivative at zero is zero. Leaves own copies of their input, gradients are allocated only where required, and reset releases matrix buffers while retaining node-array capacity. The tape is single-threaded, IDs are tape-local and invalidated by reset, and the backward seed must be scalar. No general N-dimensional broadcasting or higher-order derivatives.
+
+For example, the MNIST training executable uses the graph X → MatMul → Bias → ReLU → MatMul → Bias → CrossEntropy. It initializes parameters using the existing NN initializer and copies tape gradients into the existing SGD/Adam optimizers, with batch divisor one because cross entropy already computes the mean. It never invokes nn_backward. Evaluation uses batches of 64 and does not allocate gradients. The default graph contains 11 nodes per training batch (five leaves and six operations). All arithmetic is FP64, batch size 64, architecture 784 → 128 → 10, seeds 42 and 123, learning rates 0.1 for SGD and 0.001 for Adam. The tensor trainer currently runs one thread, even when linked with the optional OpenMP runtime; SIMD can be enabled independently.
+
+    make
+    ./build/test_tensor
+    make test
+    make sanitize
+    ./build/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 sgd
+    ./build/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 adam
+
+Local verification with the four new source/header files and locally reconstructed scalar implementations of the inspected existing interfaces: GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror builds passed; 13-coordinate central-difference check max absolute error 1.474081967601e-11 (threshold 1e-7); manual gradient/loss comparison max absolute discrepancy 2.775557561563e-17 (threshold 1e-12). Shape/domain errors, shared nodes, repeated backward, no-grad leaves and extreme logits were tested. ASan/UBSan with leak detection passed the tensor test and both synthetic training runs. The 1,000/200-example artificial IDX fixture reached 100% test accuracy after three epochs, with final loss 0.156424807 (SGD) and 0.187570795 (Adam), matching the prior manual-path fixture at printed precision. The new files' published blob hashes match the tested local files. Network access prevented cloning the full repository in the test environment; the integrated Makefile and exact existing dependencies require a full WSL2 regression test. Real MNIST tensor-autograd accuracy and performance are not yet measured.
+
+Inference time for train_tensor is batch-64 throughput (logits and argmax, including tape construction and normalization), not batch-1 latency; the earlier PyTorch evaluation additionally computes softmax probabilities. Do not interpret the difference as a matched kernel benchmark. No speedup is claimed. Further work includes memory pooling, GEMM blocking, OpenMP tensor operators, arbitrary-rank tensors and a matched three-backend experiment.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -398,11 +415,11 @@ The original Linux pre-upload smoke benchmark used 1,000 artificial training and
 
 ## Limitations
 
-CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. Scalar autograd is available as a separate tape API; no tensor-level autograd, convolution or full training checkpoints. Optional AVX2/FMA kernels require a supported x86 CPU and OS. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
+CPU-only dense layers, double precision, sequential by default with optional OpenMP batch parallelism. Scalar and rank-2 matrix autograd are available as separate tape APIs; no arbitrary-rank tensor autograd, convolution or full training checkpoints. Optional AVX2/FMA kernels require a supported x86 CPU and OS. The mutable network is not thread-safe; API callers must provide valid initialized objects and correctly sized input buffers. Test accuracy is reported each epoch for demonstration, not for hyperparameter selection; use a validation split for tuning. Wall-clock timings vary by machine.
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, tensor-level automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, real MNIST tensor-autograd benchmarking and arbitrary-rank tensors.
 
 ## License
 
