@@ -224,7 +224,7 @@ The optional trailing arguments are heap|pool and off|profile. Existing commands
 
 The benchmark defaults to AVX2/FMA (override SIMD=none or SIMD=auto), one thread, three repeated heap/pool trials per optimizer, alternating policy order, plus one separately profiled run per optimizer/policy. It records raw logs, GNU time peak RSS, environment and dataset hashes, runs.csv and summary.csv in results/tensor-pool-avx2/. RESULTS_DIR and DATA_DIR override output and IDX data paths. Python 3 is used only for CSV aggregation. Output files with the same names are overwritten.
 
-Local focused tests using the new/modified source files and reconstructed existing portable dependencies (the full repository could not be cloned due to network DNS restrictions) passed with GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror and ASan/UBSan with leak detection. The memory regression test exercised shared gradients, repeated backward, smaller batches, invalid operations and reset: 900 successful storage requests, 900 allocations in heap mode versus 9 allocations and 891 reuses in pool mode. The benchmark script completed on the artificial 1,000/200 IDX fixture (three epochs, one repetition, portable mode). Both optimizers preserved 100% synthetic accuracy and final loss (SGD 0.156424807, Adam 0.187570795) in both memory policies. Each training tape made 1,056 requests: heap allocated 1,056 times, pool allocated 22 times and reused 1,034 buffers, retaining 2,448,560 bytes. All four synthetic training policy/optimizer combinations also passed ASan/UBSan with leak detection. The synthetic single-run speedups (1.37x SGD, 1.21x Adam) are exploratory and not representative of real MNIST. Integrated WSL2 regression, AVX2 testing and real MNIST pool performance remain to be measured.
+Local focused tests using the new/modified source files and reconstructed existing portable dependencies (the full repository could not be cloned due to network DNS restrictions) passed with GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror and ASan/UBSan with leak detection. The memory regression test exercised shared gradients, repeated backward, smaller batches, invalid operations and reset: 900 successful storage requests, 900 allocations in heap mode versus 9 allocations and 891 reuses in pool mode. The benchmark script completed on the artificial 1,000/200 IDX fixture (three epochs, one repetition, portable mode). Both optimizers preserved 100% synthetic accuracy and final loss (SGD 0.156424807, Adam 0.187570795) in both memory policies. Each training tape made 1,056 requests: heap allocated 1,056 times, pool allocated 22 times and reused 1,034 buffers, retaining 2,448,560 bytes. All four synthetic training policy/optimizer combinations also passed ASan/UBSan with leak detection. The synthetic single-run speedups (1.37x SGD, 1.21x Adam) are exploratory and not representative of real MNIST. Real MNIST AVX2 pool performance is reported below. The new memory-pool WSL2 regression and sanitizer logs remain unconfirmed.
 
 ## Experimental Results
 
@@ -452,6 +452,54 @@ Reproduction (default and explicit AVX2/FMA, on supported CPUs):
         ./build-avx2/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 "$opt" | tee "results/tensor/avx2-$opt.log"
     done
 
+### Real MNIST tensor buffer-pool experiment
+
+WSL2, AVX2/FMA, one thread, FP64, 784 → 128 → 10, batch size 64, ten epochs. Three unprofiled trials per optimizer and memory policy, alternating policy order by repeat, followed by four separate profiled runs.
+
+| Optimizer | Memory | Median training (s) | Test accuracy | Training loss | Batch-64 inference (us/image) | Peak RSS (KiB) | Speedup vs heap |
+|---|---|---:|---:|---:|---:|---:|---:|
+| SGD | heap | 13.071213 | 97.51% | 0.055803655 | 8.832 | 62524 | 1.0000 |
+| SGD | pool | 13.034946 | 97.51% | 0.055803655 | 9.239 | 62464 | 1.0028 |
+| Adam | heap | 16.197753 | 97.72% | 0.020738453 | 9.651 | 64120 | 1.0000 |
+| Adam | pool | 16.688010 | 97.72% | 0.020738453 | 9.400 | 64000 | 0.9706 |
+
+Individual training times (s), in repeat order:
+
+| Optimizer | Memory | Run 1 | Run 2 | Run 3 |
+|---|---|---:|---:|---:|
+| SGD | heap | 13.071213 | 14.072237 | 12.730580 |
+| SGD | pool | 13.034946 | 13.068947 | 12.565346 |
+| Adam | heap | 17.391649 | 16.187561 | 16.197753 |
+| Adam | pool | 15.728437 | 17.087035 | 16.688010 |
+
+All 16 runs (including the profiled runs) preserved the corresponding epoch metrics at printed precision. SGD median training time decreased by only 0.28%; Adam increased by 3.03%. With three repeats and variable timings, these results do not establish a reliable end-to-end pool speedup or slowdown. The heap/pool comparison within this experiment is the appropriate control, rather than the slower historical tensor timings obtained in a different session.
+
+Each profiled training tape requested 206,360 matrix buffers (22 per batch, 9,380 batches). Heap made 206,360 allocations; pool made 22 allocations and 206,338 reuses (99.9893% reduction in allocation count). Both requested a cumulative 22,963,391,680 bytes; this counts logical buffer acquisitions, not measured memory traffic or peak usage. Pool retained 2,448,560 bytes (2.335 MiB) of training-buffer capacity. Evaluation and metadata allocations are excluded from these counts.
+
+Profiled training time, in seconds:
+
+| Stage | SGD heap | SGD pool | Adam heap | Adam pool |
+|---|---:|---:|---:|---:|
+| Shuffle | 0.005134 | 0.005225 | 0.004600 | 0.005540 |
+| Normalize | 0.485192 | 0.457585 | 0.517939 | 0.491341 |
+| Reset | 0.103033 | 0.001562 | 0.107157 | 0.001537 |
+| Forward | 6.244448 | 5.760560 | 6.237676 | 6.034571 |
+| Backward | 5.274163 | 5.038806 | 5.199067 | 5.152416 |
+| Gradient copy | 0.422737 | 0.383931 | 0.435257 | 0.427148 |
+| Optimizer | 0.470987 | 0.456409 | 3.506959 | 3.560266 |
+| Other | 0.003294 | 0.003766 | 0.003903 | 0.004039 |
+| Total | 13.008988 | 12.107845 | 16.012558 | 15.676858 |
+
+Nested diagnostic times (already included in stages):
+
+| Diagnostic | SGD heap | SGD pool | Adam heap | Adam pool |
+|---|---:|---:|---:|---:|
+| Buffer acquisition/zeroing | 0.957048 | 0.761838 | 0.989149 | 0.854394 |
+| Leaf copy | 0.889412 | 0.567166 | 0.883726 | 0.601795 |
+| Tape reset | 0.102113 | 0.000499 | 0.106061 | 0.000650 |
+
+Forward plus backward account for 89.19% of profiled SGD pool time and 71.36% of Adam pool time. These stages include graph management, buffer work and numerical checks, not only matrix multiplication. Adam optimizer updates alone account for 22.71% of Adam pool time. Eliminating measured leaf and gradient copy times alone, all else equal, gives an idealized speedup of at most 1.085x SGD / 1.070x Adam; doubling the speed of both entire forward and backward stages would yield approximately 1.80x / 1.55x (Amdahl model, not a prediction). Next priority: profile individual tensor operators and their backward kernels, then optimize GEMM/cache reuse or other demonstrated hotspots. Keep zero-copy changes separate for attribution. The previous 10 s SGD / 15 s Adam median targets remain unmet. New memory-pool regression/sanitizer output from WSL2 was not included in the supplied logs.
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -462,7 +510,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real MNIST tensor-pool benchmarking, zero-copy views, GEMM optimization and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, operator-level profiling, zero-copy views, GEMM optimization and arbitrary-rank tensors.
 
 ## License
 
