@@ -143,7 +143,7 @@ The modes run in separate blocks, not interleaved trials. Within each mode the t
 
 Local Linux (Xeon Platinum 8573C) tests passed for portable, auto-vectorized OpenMP, and explicit AVX2/OpenMP builds. Explicit AVX2/OpenMP ASan/UBSan tests and synthetic SGD/Adam smoke tests passed. Kernel reference tests cover lengths 0 through 33, unaligned buffers, scalar tails, guard elements, and Adam calculations at an absolute tolerance of 1e-12. The explicit AVX2 gradient check had maximum absolute error 1.159448231869e-11; the parallel-vs-sequential gradient comparison had maximum error 5.551115123126e-17. Disassembly confirmed packed FMA instructions. All three benchmark modes generated valid summary CSVs using synthetic IDX data.
 
-FMA and vector dot products can change rounding and summation order. Identical parameters or predictions across different ISA modes are not guaranteed. Real MNIST SIMD performance and accuracy have not yet been measured. These changes do not establish that SIMD improves real-workload performance.
+FMA and vector dot products can change rounding and summation order. Identical parameters or predictions across different ISA modes are not guaranteed. Real MNIST SIMD performance and accuracy are reported in the SIMD comparison below.
 
 ## Experimental Results
 
@@ -283,6 +283,46 @@ Reproduce:
     bash scripts/benchmark_openmp.sh 10 3 sgd
     bash scripts/benchmark_openmp.sh 10 3 adam
 
+### SIMD / AVX2 / FMA comparison (real MNIST)
+
+36 runs on the user's WSL2 machine, three repetitions for each combination of optimizer (SGD or Adam), ISA mode (none, auto, avx2), and thread count (1 or 2). Same architecture, FP64, batch size 64, 10 epochs, fixed initialization and shuffle seeds, and optimizer-specific learning rates as above. The none mode still permits compiler auto-vectorization at -O3; auto and avx2 both use -mavx2 -mfma, with explicit intrinsics only in avx2.
+
+| Optimizer | SIMD | Threads | Median train (s) | Median inference (us/image) | Median peak RSS (KiB) | Test accuracy |
+|---|---|---:|---:|---:|---:|---:|
+| SGD | none | 1 | 10.456611 | 8.218 | 58624 | 97.51% |
+| SGD | none | 2 | 6.653157 | 7.704 | 60544 | 97.51% |
+| SGD | auto | 1 | 7.724533 | 6.255 | 58624 | 97.51% |
+| SGD | auto | 2 | 5.164349 | 5.606 | 60672 | 97.51% |
+| SGD | avx2 | 1 | 7.798693 | 6.297 | 58624 | 97.51% |
+| SGD | avx2 | 2 | 5.862225 | 5.858 | 60672 | 97.51% |
+| Adam | none | 1 | 17.122491 | 7.893 | 60288 | 97.72% |
+| Adam | none | 2 | 15.503321 | 9.728 | 62208 | 97.72% |
+| Adam | auto | 1 | 17.038972 | 6.543 | 60288 | 97.72% |
+| Adam | auto | 2 | 17.378348 | 12.013 | 62208 | 97.72% |
+| Adam | avx2 | 1 | 12.691713 | 6.012 | 60160 | 97.72% |
+| Adam | avx2 | 2 | 12.668901 | 6.645 | 62208 | 97.72% |
+
+All 36 runs preserved the corresponding final accuracy and printed training loss (SGD 0.055803655; Adam 0.020738453). Relative to the same experiment's one-thread none baseline, the fastest measured median configuration was 2.025x faster for SGD (auto, two threads) and 1.352x for Adam (avx2, two threads). At the same thread count (two), auto SGD was 1.288x faster than none, and avx2 Adam was 1.224x faster than none. Explicit avx2 Adam was 1.343x faster than auto Adam at one thread. Auto SGD outperformed explicit avx2 SGD at two threads. AVX2 Adam at one and two threads was essentially tied; no reliable scaling gain is established.
+
+Individual training times (s), in repeat order:
+
+| Optimizer | SIMD | Threads | Run 1 | Run 2 | Run 3 |
+|---|---|---:|---:|---:|---:|
+| SGD | none | 1 | 10.684110 | 10.456611 | 10.425881 |
+| SGD | none | 2 | 6.653157 | 6.694569 | 6.593242 |
+| SGD | auto | 1 | 7.911469 | 7.590458 | 7.724533 |
+| SGD | auto | 2 | 5.157305 | 5.164349 | 5.609648 |
+| SGD | avx2 | 1 | 8.695077 | 7.798693 | 7.706433 |
+| SGD | avx2 | 2 | 6.153910 | 5.862225 | 5.235952 |
+| Adam | none | 1 | 17.474449 | 16.964067 | 17.122491 |
+| Adam | none | 2 | 14.776468 | 15.503321 | 17.253608 |
+| Adam | auto | 1 | 17.038972 | 16.760969 | 17.437056 |
+| Adam | auto | 2 | 17.378348 | 19.651097 | 17.246951 |
+| Adam | avx2 | 1 | 12.691713 | 13.713569 | 12.308839 |
+| Adam | avx2 | 2 | 12.668901 | 11.442900 | 12.694485 |
+
+Training excludes evaluation. Inference times are medians of the final sequential test-pass averages, not isolated latency percentiles. The 5 s SGD, 8 s Adam and 4 us/image median inference targets remain unmet. These modes were measured in separate blocks with only three repeats each, and frequency, temperature, CPU affinity and kernel-level timing were not controlled or supplied. Results describe this workload rather than general ISA performance; matching printed metrics do not establish bit-identical parameters. Reproduce using the SIMD comparison commands above.
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -293,7 +333,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, real MNIST SIMD benchmarking, PyTorch comparison, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, PyTorch comparison, automatic differentiation.
 
 ## License
 
