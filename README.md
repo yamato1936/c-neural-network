@@ -226,6 +226,18 @@ The benchmark defaults to AVX2/FMA (override SIMD=none or SIMD=auto), one thread
 
 Local focused tests using the new/modified source files and reconstructed existing portable dependencies (the full repository could not be cloned due to network DNS restrictions) passed with GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror and ASan/UBSan with leak detection. The memory regression test exercised shared gradients, repeated backward, smaller batches, invalid operations and reset: 900 successful storage requests, 900 allocations in heap mode versus 9 allocations and 891 reuses in pool mode. The benchmark script completed on the artificial 1,000/200 IDX fixture (three epochs, one repetition, portable mode). Both optimizers preserved 100% synthetic accuracy and final loss (SGD 0.156424807, Adam 0.187570795) in both memory policies. Each training tape made 1,056 requests: heap allocated 1,056 times, pool allocated 22 times and reused 1,034 buffers, retaining 2,448,560 bytes. All four synthetic training policy/optimizer combinations also passed ASan/UBSan with leak detection. The synthetic single-run speedups (1.37x SGD, 1.21x Adam) are exploratory and not representative of real MNIST. Real MNIST AVX2 pool performance is reported below. The new memory-pool WSL2 regression and sanitizer logs remain unconfirmed.
 
+### Selectable cache-blocked GEMM and kernel-level profiling
+
+The tensor tape can select the original row-wise sparse-zero-skipping GEMM (plain, default) or a cache-blocked implementation (blocked) before its first node via td_set_gemm. Both modes use existing FP64 AXPY/dot kernels and support the same portable or optional explicit AVX2/FMA build. The new blocked kernel reuses panels of B across eight output rows, with K tiles of 32 and N tiles of 64. Backward computes dA = G B^T and dB = A^T G; the blocked mode retains a panel of dB while accumulating across the batch, while dA retains the existing dot-product algorithm. Arbitrary tail sizes, zero inputs, gradient accumulation and shared operands are supported. These initial tile sizes are a hypothesis, not a tuned optimum; this is cache blocking, not yet a register-blocked microkernel. No OpenMP tensor parallelism is introduced.
+
+    make SIMD=avx2 test
+    make SIMD=avx2 sanitize
+    bash scripts/benchmark_tensor_gemm.sh 10 3
+
+The optional final argument to train_tensor is plain|blocked. Existing commands keep plain mode. The benchmark fixes memory policy to heap by default (MEMORY=pool is optional), one thread, AVX2/FMA, identical initialization and data order, and compares three unprofiled runs of each optimizer/kernel combination with alternating order. It additionally executes four profiled runs; profile_gemm reports forward and backward matrix-multiplication kernel times and call counts, which are subsets of the existing stage timings, excluding allocation and forward finite-value checks. Expected counts for the ten-epoch MNIST workload: 18,760 forward and 18,760 backward calls (two per training batch). The timing excludes evaluation; profiling overhead and wall-clock limitations remain. Results are saved to results/tensor-gemm-avx2/ by default; use RESULTS_DIR for distinct experiments, and SIMD=none or SIMD=auto for alternative builds. The script reports median speedup_vs_plain, not relative to a historical run.
+
+Standalone GEMM tests on local Linux passed with GCC C11 -Wall -Wextra -Wpedantic -Werror, both portable and explicit AVX2/FMA, and both builds under ASan/UBSan with leak detection. The six tested shapes include the MNIST first/second layers, a partial batch, and non-multiple tile sizes; tests compare forward, dA, and dB with long-double reference sums, verify nonzero destination accumulation, optional gradients and a shared operand. Maximum absolute error was 7.105427357601e-14 in all four configurations (threshold 1e-10). The three new source/test files published to GitHub have matching Git blob hashes with the tested local files. The local standalone test used the equivalent existing AXPY/dot primitives; DNS restrictions prevented cloning the full repository. The integrated tensor tests (now run for both modes), training smoke tests and the paired benchmark script have not been executed locally after integration. Run the full WSL2 regression and real MNIST benchmark before making performance claims.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -510,7 +522,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, operator-level profiling, zero-copy views, GEMM optimization and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real MNIST blocked GEMM benchmarks, register-blocked microkernels, zero-copy views and arbitrary-rank tensors.
 
 ## License
 
