@@ -1,0 +1,7 @@
+train_samples=1000 test_samples=200 parameters=101770 epochs=3 batch=64 lr=0.001 hidden=128 optimizer=adam threads=1
+epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds
+1,1.622576366,0.780000,1.000000,0.018103,0.000741
+2,0.600238519,1.000000,1.000000,0.012404,0.000663
+3,0.187570795,1.000000,1.000000,0.011858,0.000344
+final_train_loss=0.187570795 test_accuracy=1.000000 total_train_seconds=0.042366 final_inference_seconds=0.000344 inference_us_per_sample=1.719 parameters=101770
+saved_model=/tmp/tmp1ur5tjk1/c.bin

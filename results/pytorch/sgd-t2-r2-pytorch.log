@@ -1,0 +1,15 @@
+/home/toshiki/c-neural-network/.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:377: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:82.)
+  cpu = _conversion_method_template(device=torch.device("cpu"))
+train_samples=60000 test_samples=10000 parameters=101770 epochs=10 batch=64 lr=0.1 hidden=128 optimizer=sgd threads=2 torch=2.15.0+cpu
+epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds
+1,0.381005124,0.894267,0.936500,0.871413,0.053739
+2,0.201962415,0.942467,0.948600,0.873264,0.048584
+3,0.150675223,0.956983,0.959900,0.861466,0.044786
+4,0.120441260,0.965700,0.965200,0.855550,0.053529
+5,0.101252423,0.971483,0.968600,0.851089,0.053300
+6,0.087135515,0.975483,0.972200,0.852164,0.044664
+7,0.076636194,0.978667,0.972600,0.878107,0.043215
+8,0.068364580,0.980917,0.974100,0.872458,0.043502
+9,0.061471025,0.982550,0.974500,1.075028,0.063267
+10,0.055803655,0.984900,0.975100,0.866670,0.057783
+final_train_loss=0.055803655 test_accuracy=0.975100 total_train_seconds=8.857209 final_inference_seconds=0.057783 inference_us_per_sample=5.778 single_inference_us_per_sample=37.790 parameters=101770

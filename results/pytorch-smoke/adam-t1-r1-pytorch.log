@@ -1,0 +1,8 @@
+/home/toshiki/c-neural-network/.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:377: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:82.)
+  cpu = _conversion_method_template(device=torch.device("cpu"))
+train_samples=1000 test_samples=200 parameters=101770 epochs=3 batch=64 lr=0.001 hidden=128 optimizer=adam threads=1 torch=2.15.0+cpu
+epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds
+1,1.622576366,0.780000,1.000000,0.042015,0.002272
+2,0.600238519,1.000000,1.000000,0.035309,0.001795
+3,0.187570795,1.000000,1.000000,0.030850,0.001729
+final_train_loss=0.187570795 test_accuracy=1.000000 total_train_seconds=0.108174 final_inference_seconds=0.001729 inference_us_per_sample=8.644 single_inference_us_per_sample=40.943 parameters=101770

@@ -1,0 +1,9 @@
+optimizer,threads,repeat,backend,simd,train_seconds,test_accuracy,train_loss,inference_us_batch1,inference_us_batch64,peak_rss_kib
+sgd,1,1,c,auto,0.017466,1.0,0.156424807,2.04,,5376
+sgd,1,1,pytorch,torch,0.067284,1.0,0.156424807,40.16,9.626,330104
+sgd,2,1,c,auto,0.022183,1.0,0.156424807,3.483,,7424
+sgd,2,1,pytorch,torch,0.047645,1.0,0.156424807,35.338,5.715,330896
+adam,1,1,c,avx2,0.042366,1.0,0.187570795,1.719,,7040
+adam,1,1,pytorch,torch,0.108174,1.0,0.187570795,40.943,8.644,334340
+adam,2,1,c,avx2,0.031909,1.0,0.187570795,1.788,,8960
+adam,2,1,pytorch,torch,0.073847,1.0,0.187570795,33.567,6.219,334228
