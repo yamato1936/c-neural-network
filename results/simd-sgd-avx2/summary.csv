@@ -1,0 +1,3 @@
+threads,median_train_seconds,speedup,efficiency,median_test_accuracy,median_peak_rss_kib
+1,7.798693,1.0000,1.0000,0.975100,58624.0
+2,5.862225,1.3303,0.6652,0.975100,60672.0
