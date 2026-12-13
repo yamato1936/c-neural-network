@@ -204,7 +204,7 @@ For example, the MNIST training executable uses the graph X → MatMul → Bias 
     ./build/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 sgd
     ./build/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 adam
 
-Local verification with the four new source/header files and locally reconstructed scalar implementations of the inspected existing interfaces: GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror builds passed; 13-coordinate central-difference check max absolute error 1.474081967601e-11 (threshold 1e-7); manual gradient/loss comparison max absolute discrepancy 2.775557561563e-17 (threshold 1e-12). Shape/domain errors, shared nodes, repeated backward, no-grad leaves and extreme logits were tested. ASan/UBSan with leak detection passed the tensor test and both synthetic training runs. The 1,000/200-example artificial IDX fixture reached 100% test accuracy after three epochs, with final loss 0.156424807 (SGD) and 0.187570795 (Adam), matching the prior manual-path fixture at printed precision. The new files' published blob hashes match the tested local files. Network access prevented cloning the full repository in the test environment; the integrated Makefile and exact existing dependencies require a full WSL2 regression test. Real MNIST tensor-autograd accuracy and performance are not yet measured.
+Local verification with the four new source/header files and locally reconstructed scalar implementations of the inspected existing interfaces: GCC C11 -O3 -Wall -Wextra -Wpedantic -Werror builds passed; 13-coordinate central-difference check max absolute error 1.474081967601e-11 (threshold 1e-7); manual gradient/loss comparison max absolute discrepancy 2.775557561563e-17 (threshold 1e-12). Shape/domain errors, shared nodes, repeated backward, no-grad leaves and extreme logits were tested. ASan/UBSan with leak detection passed the tensor test and both synthetic training runs. The 1,000/200-example artificial IDX fixture reached 100% test accuracy after three epochs, with final loss 0.156424807 (SGD) and 0.187570795 (Adam), matching the prior manual-path fixture at printed precision. The new files' published blob hashes match the tested local files. Network access prevented cloning the full repository in the test environment; the integrated Makefile and exact existing dependencies require a full WSL2 regression test. Real MNIST tensor-autograd accuracy and performance are reported below; the full integrated WSL2 regression and sanitizer outputs remain unconfirmed.
 
 Inference time for train_tensor is batch-64 throughput (logits and argmax, including tape construction and normalization), not batch-1 latency; the earlier PyTorch evaluation additionally computes softmax probabilities. Do not interpret the difference as a matched kernel benchmark. No speedup is claimed. Further work includes memory pooling, GEMM blocking, OpenMP tensor operators, arbitrary-rank tensors and a matched three-backend experiment.
 
@@ -409,6 +409,31 @@ Reproduce:
 
     python scripts/benchmark_pytorch.py --epochs 10 --repeats 3
 
+### Matrix autograd on real MNIST
+
+The user reproduced the integrated trainer on WSL2 with the default and explicit AVX2/FMA builds. Each configuration was run once, using the same 60,000/10,000 train/test split, FP64, 784 → 128 → 10 architecture, batch size 64, ten epochs, seeds and optimizer settings as the earlier experiments. All tensor operations are single-threaded.
+
+| Optimizer | SIMD | Training (s) | Final training loss | Test accuracy | Final inference (s) | Batch-64 inference (us/image) |
+|---|---|---:|---:|---:|---:|---:|
+| SGD | none | 23.553441 | 0.055803655 | 97.51% | 0.114285 | 11.428 |
+| SGD | avx2 | 20.972831 | 0.055803655 | 97.51% | 0.090668 | 9.067 |
+| Adam | none | 29.817573 | 0.020738453 | 97.72% | 0.178257 | 17.826 |
+| Adam | avx2 | 24.352887 | 0.020738453 | 97.72% | 0.093608 | 9.361 |
+
+All four runs reproduced the corresponding manual-backpropagation training loss, online training accuracy and test accuracy at every epoch to the displayed precision. This is strong evidence of numerical consistency, not proof of bit-identical parameters. The 97% accuracy target for matrix autograd was reached. Explicit AVX2 reduced observed training time by 10.96% for SGD and 18.33% for Adam relative to the corresponding default single-run result.
+
+For context, the earlier matched one-thread C-manual/PyTorch median training times were 8.012683/11.948065 seconds (SGD) and 11.096468/19.556349 seconds (Adam). The new single-run tensor timings are slower than those medians; these measurements are from separate experiments with different C execution paths and are not a controlled three-backend benchmark. Tensor evaluation is batched, unlike the manual path's batch-1 evaluation, and uses logits/argmax without softmax. Peak RSS and per-operation profiling were not measured here. Full integrated tensor unit-test and sanitizer logs from WSL2 were not supplied with these training logs.
+
+Reproduction (default and explicit AVX2/FMA, on supported CPUs):
+
+    make
+    make SIMD=avx2
+    mkdir -p results/tensor
+    for opt in sgd adam; do
+        ./build/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 "$opt" | tee "results/tensor/$opt.log"
+        ./build-avx2/train_tensor data/train-images-idx3-ubyte data/train-labels-idx1-ubyte data/t10k-images-idx3-ubyte data/t10k-labels-idx1-ubyte 10 "$opt" | tee "results/tensor/avx2-$opt.log"
+    done
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -419,7 +444,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, real MNIST tensor-autograd benchmarking and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, tensor memory pooling, GEMM optimization and arbitrary-rank tensors.
 
 ## License
 
