@@ -236,7 +236,7 @@ The tensor tape can select the original row-wise sparse-zero-skipping GEMM (plai
 
 The optional final argument to train_tensor is plain|blocked. Existing commands keep plain mode. The benchmark fixes memory policy to heap by default (MEMORY=pool is optional), one thread, AVX2/FMA, identical initialization and data order, and compares three unprofiled runs of each optimizer/kernel combination with alternating order. It additionally executes four profiled runs; profile_gemm reports forward and backward matrix-multiplication kernel times and call counts, which are subsets of the existing stage timings, excluding allocation and forward finite-value checks. Expected counts for the ten-epoch MNIST workload: 18,760 forward and 18,760 backward calls (two per training batch). The timing excludes evaluation; profiling overhead and wall-clock limitations remain. Results are saved to results/tensor-gemm-avx2/ by default; use RESULTS_DIR for distinct experiments, and SIMD=none or SIMD=auto for alternative builds. The script reports median speedup_vs_plain, not relative to a historical run.
 
-Standalone GEMM tests on local Linux passed with GCC C11 -Wall -Wextra -Wpedantic -Werror, both portable and explicit AVX2/FMA, and both builds under ASan/UBSan with leak detection. The six tested shapes include the MNIST first/second layers, a partial batch, and non-multiple tile sizes; tests compare forward, dA, and dB with long-double reference sums, verify nonzero destination accumulation, optional gradients and a shared operand. Maximum absolute error was 7.105427357601e-14 in all four configurations (threshold 1e-10). The three new source/test files published to GitHub have matching Git blob hashes with the tested local files. The local standalone test used the equivalent existing AXPY/dot primitives; DNS restrictions prevented cloning the full repository. The integrated tensor tests (now run for both modes), training smoke tests and the paired benchmark script have not been executed locally after integration. Run the full WSL2 regression and real MNIST benchmark before making performance claims.
+Standalone GEMM tests on local Linux passed with GCC C11 -Wall -Wextra -Wpedantic -Werror, both portable and explicit AVX2/FMA, and both builds under ASan/UBSan with leak detection. The six tested shapes include the MNIST first/second layers, a partial batch, and non-multiple tile sizes; tests compare forward, dA, and dB with long-double reference sums, verify nonzero destination accumulation, optional gradients and a shared operand. Maximum absolute error was 7.105427357601e-14 in all four configurations (threshold 1e-10). The three new source/test files published to GitHub have matching Git blob hashes with the tested local files. The local standalone test used the equivalent existing AXPY/dot primitives; DNS restrictions prevented cloning the full repository. The integrated tensor tests (now run for both modes), training smoke tests and the paired benchmark script have not been executed locally after integration. The real MNIST benchmark was subsequently executed on WSL2 and is reported below; integrated regression and sanitizer outputs remain unconfirmed.
 
 ## Experimental Results
 
@@ -512,6 +512,47 @@ Nested diagnostic times (already included in stages):
 
 Forward plus backward account for 89.19% of profiled SGD pool time and 71.36% of Adam pool time. These stages include graph management, buffer work and numerical checks, not only matrix multiplication. Adam optimizer updates alone account for 22.71% of Adam pool time. Eliminating measured leaf and gradient copy times alone, all else equal, gives an idealized speedup of at most 1.085x SGD / 1.070x Adam; doubling the speed of both entire forward and backward stages would yield approximately 1.80x / 1.55x (Amdahl model, not a prediction). Next priority: profile individual tensor operators and their backward kernels, then optimize GEMM/cache reuse or other demonstrated hotspots. Keep zero-copy changes separate for attribution. The previous 10 s SGD / 15 s Adam median targets remain unmet. New memory-pool regression/sanitizer output from WSL2 was not included in the supplied logs.
 
+### Real MNIST cache-blocked GEMM experiment
+
+The paired benchmark was executed on the user's WSL2 environment with AVX2/FMA, one thread, FP64, heap allocation, batch size 64, architecture 784 → 128 → 10 and ten epochs. Each unprofiled configuration was measured three times according to the benchmark protocol; four separate profiled runs followed.
+
+| Optimizer | Kernel | Median training (s) | Test accuracy | Training loss | Batch-64 inference (us/image) | Peak RSS (KiB) | Speedup vs plain |
+|---|---|---:|---:|---:|---:|---:|---:|
+| SGD | plain | 14.420851 | 97.51% | 0.055803655 | 10.746 | 62532 | 1.0000 |
+| SGD | blocked | 13.222523 | 97.51% | 0.055803655 | 9.800 | 62524 | 1.0906 |
+| Adam | plain | 17.278973 | 97.72% | 0.020738453 | 10.077 | 64124 | 1.0000 |
+| Adam | blocked | 16.755780 | 97.72% | 0.020738453 | 9.536 | 64120 | 1.0312 |
+
+Median training time decreased by 8.31% for SGD and 3.03% for Adam, with unchanged median final loss and accuracy at printed precision and essentially unchanged peak RSS. Individual trial measurements and environment metadata were not included in the supplied summary, so variability and exact environment cannot be independently assessed.
+
+Separately profiled runs, seconds:
+
+| Stage | SGD plain | SGD blocked | Adam plain | Adam blocked |
+|---|---:|---:|---:|---:|
+| Shuffle | 0.005960 | 0.004815 | 0.004678 | 0.006907 |
+| Normalize | 0.476613 | 0.442950 | 0.500043 | 0.650263 |
+| Reset | 0.097890 | 0.090078 | 0.091579 | 0.138843 |
+| Forward | 7.122763 | 6.476996 | 6.972090 | 8.483132 |
+| Backward | 6.191945 | 5.508108 | 6.225348 | 6.996386 |
+| Gradient copy | 0.403167 | 0.382758 | 0.433408 | 0.610123 |
+| Optimizer | 0.459440 | 0.444566 | 3.595992 | 4.540608 |
+| Other | 0.008493 | 0.003906 | 0.004464 | 0.005784 |
+| Total | 14.766271 | 13.354177 | 17.827602 | 21.432045 |
+
+Nested diagnostics (already included in stages):
+
+| Diagnostic | SGD plain | SGD blocked | Adam plain | Adam blocked |
+|---|---:|---:|---:|---:|
+| GEMM forward | 4.279933 | 3.750029 | 4.074996 | 4.723376 |
+| GEMM backward | 4.370667 | 3.716165 | 4.389706 | 4.692828 |
+| Buffer acquisition | 0.948806 | 0.899658 | 1.020825 | 1.384390 |
+| Leaf copy | 0.881306 | 0.836623 | 0.862323 | 1.131403 |
+| Tape reset | 0.096883 | 0.089149 | 0.090360 | 0.137006 |
+
+All four profiles recorded 18,760 GEMM forward calls, 18,760 backward calls, 206,360 buffer requests/allocations, zero reuses and 22,963,391,680 cumulative requested bytes. GEMM time decreased from 8.650600 to 7.466194 s in the SGD profile (13.69% reduction), but increased from 8.464702 to 9.416204 s in the Adam profile (11.24% increase). Most non-GEMM Adam stages also took longer in that run, consistent with a possible system-load or CPU-frequency confound; no hardware counters, frequency records or repeated profiles are available to establish the cause. The individual profiled runs should not be substituted for the unprofiled medians. In the SGD plain profile, GEMM accounted for 58.58% of training time; in the Adam plain profile, 47.48%. Amdahl's law therefore predicts idealized whole-run speedups of approximately 1.41x SGD and 1.31x Adam if GEMM alone becomes twice as fast, all else equal.
+
+The 10 s SGD / 15 s Adam median targets remain unmet. Keep plain and blocked kernels selectable and benchmark any subsequent register-blocked kernel against both within a fresh experiment. The supplied output establishes successful real-MNIST execution and aggregate metrics, not integrated unit-test or sanitizer success for this revision; those logs are still needed.
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -522,7 +563,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real MNIST blocked GEMM benchmarks, register-blocked microkernels, zero-copy views and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, repeated GEMM profiling, register-blocked microkernels, zero-copy views and arbitrary-rank tensors.
 
 ## License
 
