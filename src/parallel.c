@@ -1,4 +1,5 @@
 #include "parallel.h"
+#include "kernels.h"
 #include <stdlib.h>
 #include <math.h>
 #include <limits.h>
@@ -50,7 +51,7 @@ static void reduce_matrix(Matrix *out,const NNParallel *p,size_t l,int bias,size
     memcpy(dst,src,len*sizeof(double));
     for(size_t t=1;t<team;t++) {
         q=&p->workers[t].layers[l];src=(bias?q->gb.data:q->gw.data)+start;
-        for(size_t i=0;i<len;i++)dst[i]+=src[i];
+        k_add(dst,src,len);
     }
 }
 int nn_parallel_batch(NNParallel *p,NN *net,const double *x,const size_t *y,size_t n,double *loss,size_t *correct) {
