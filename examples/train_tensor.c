@@ -32,13 +32,13 @@ static void print_profile(const Profile *p,const TDMemoryStats *s,double total){
     printf("profile_buffers requests=%zu allocations=%zu reuses=%zu requested_bytes=%zu retained_bytes=%zu\n",s->requests,s->allocations,s->reuses,s->requested_bytes,s->retained_bytes);
 }
 int main(int argc,char **argv){
-    if(argc<5||argc>9){fprintf(stderr,"Usage: %s TRAIN_IMAGES TRAIN_LABELS TEST_IMAGES TEST_LABELS [epochs=10] [sgd|adam] [heap|pool] [off|profile]\n",argv[0]);return 1;}
-    size_t epochs=argc>5?number(argv[5]):10;const char *opt=argc>6?argv[6]:"sgd",*memory=argc>7?argv[7]:"heap",*profiling=argc>8?argv[8]:"off";int use_adam=!strcmp(opt,"adam"),pool=!strcmp(memory,"pool"),profile=!strcmp(profiling,"profile");if(!epochs||(!use_adam&&strcmp(opt,"sgd"))||(!pool&&strcmp(memory,"heap"))||(!profile&&strcmp(profiling,"off")))return 1;
+    if(argc<5||argc>10){fprintf(stderr,"Usage: %s TRAIN_IMAGES TRAIN_LABELS TEST_IMAGES TEST_LABELS [epochs=10] [sgd|adam] [heap|pool] [off|profile] [plain|blocked]\n",argv[0]);return 1;}
+    size_t epochs=argc>5?number(argv[5]):10;const char *opt=argc>6?argv[6]:"sgd",*memory=argc>7?argv[7]:"heap",*profiling=argc>8?argv[8]:"off";const char *gemm=argc>9?argv[9]:"plain";int blocked=!strcmp(gemm,"blocked");int use_adam=!strcmp(opt,"adam"),pool=!strcmp(memory,"pool"),profile=!strcmp(profiling,"profile");if((!blocked&&strcmp(gemm,"plain"))||!epochs||(!use_adam&&strcmp(opt,"sgd"))||(!pool&&strcmp(memory,"heap"))||(!profile&&strcmp(profiling,"off")))return 1;
     MNIST tr={0},te={0};NN net={0};Adam adam={0};TDTape tape={0},eval_tape={0};Profile metrics={0},*p=profile?&metrics:NULL;size_t *ids=NULL;double *x=NULL;size_t y[64],sizes[]={784,128,10};int rc=1;double lr=use_adam?0.001:0.1,total=0,loss=0,acc=0,infer=0;
-    if(!td_configure(&tape,pool,profile)||!td_configure(&eval_tape,pool,0)||!mnist_load(&tr,argv[1],argv[2])||!mnist_load(&te,argv[3],argv[4])||!nn_init(&net,sizes,3,42)||tr.count>SIZE_MAX/sizeof(size_t))goto done;
+    if(!td_configure(&tape,pool,profile)||!td_configure(&eval_tape,pool,0)||!td_set_gemm(&tape,blocked)||!td_set_gemm(&eval_tape,blocked)||!mnist_load(&tr,argv[1],argv[2])||!mnist_load(&te,argv[3],argv[4])||!nn_init(&net,sizes,3,42)||tr.count>SIZE_MAX/sizeof(size_t))goto done;
     ids=malloc(tr.count*sizeof(*ids));x=malloc(64*784*sizeof(*x));if(!ids||!x||(use_adam&&!adam_init(&adam,&net,0.9,0.999,1e-8)))goto done;
     for(size_t i=0;i<tr.count;i++)ids[i]=i;
-    RNG rng={123};printf("train_samples=%zu test_samples=%zu parameters=%zu epochs=%zu batch=64 lr=%.8g optimizer=%s backend=tensor memory=%s profile=%s\n",tr.count,te.count,nn_parameters(&net),epochs,lr,opt,memory,profiling);puts("epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds");
+    RNG rng={123};printf("train_samples=%zu test_samples=%zu parameters=%zu epochs=%zu batch=64 lr=%.8g optimizer=%s backend=tensor memory=%s profile=%s gemm=%s\n",tr.count,te.count,nn_parameters(&net),epochs,lr,opt,memory,profiling,gemm);puts("epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds");
     for(size_t ep=0;ep<epochs;ep++){
         double start=td_clock(),part=stamp(p);shuffle(ids,tr.count,&rng);if(p)tick(&p->shuffle,part);loss=0;size_t hits=0;
         for(size_t i=0;i<tr.count;){size_t n=tr.count-i<64?tr.count-i:64;part=stamp(p);for(size_t j=0;j<n;j++){mnist_normalize(&tr,ids[i+j],x+j*784);y[j]=tr.labels[ids[i+j]];}if(p)tick(&p->normalize,part);if(!batch(&tape,&net,x,y,n,1,&loss,&hits,p))goto done;
@@ -49,7 +49,7 @@ int main(int argc,char **argv){
         infer=td_clock()-start;acc=(double)correct/te.count;printf("%zu,%.9f,%.6f,%.6f,%.6f,%.6f\n",ep+1,loss,(double)hits/tr.count,acc,elapsed,infer);fflush(stdout);
     }
     printf("final_train_loss=%.9f test_accuracy=%.6f total_train_seconds=%.6f final_inference_seconds=%.6f inference_us_per_sample=%.3f parameters=%zu\n",loss,acc,total,infer,1e6*infer/te.count,nn_parameters(&net));
-    if(p)print_profile(p,&tape.memory.stats,total);
+    if(p){print_profile(p,&tape.memory.stats,total);printf("profile_gemm forward_seconds=%.6f backward_seconds=%.6f forward_calls=%zu backward_calls=%zu\n",tape.gemm_forward_seconds,tape.gemm_backward_seconds,tape.gemm_forward_calls,tape.gemm_backward_calls);}
     rc=0;
  done:if(rc)fprintf(stderr,"Tensor training failed\n");td_free(&eval_tape);td_free(&tape);adam_free(&adam);nn_free(&net);mnist_free(&tr);mnist_free(&te);free(ids);free(x);return rc;
 }
