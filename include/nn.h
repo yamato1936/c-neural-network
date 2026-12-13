@@ -15,4 +15,7 @@ void nn_step(NN *net,double lr,size_t batch);
 size_t nn_predict(NN *net,const double *x);
 size_t nn_argmax(const double *p,size_t n);
 size_t nn_parameters(const NN *net);
+/* Load into a zero-initialized or valid NN; failure leaves it unchanged. */
+int nn_save(const NN *net,const char *path);
+int nn_load(NN *net,const char *path);
 #endif
