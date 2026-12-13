@@ -5,7 +5,9 @@
 typedef size_t TDValue;
 #define TD_INVALID SIZE_MAX
 typedef struct TDNode TDNode;
-typedef struct { TDNode *nodes; size_t count,capacity; TDMemory memory; } TDTape;
+typedef struct { TDNode *nodes; size_t count,capacity; TDMemory memory; int blocked; double gemm_forward_seconds,gemm_backward_seconds; size_t gemm_forward_calls,gemm_backward_calls; } TDTape;
+/* Select GEMM kernel before the first node is created. */
+int td_set_gemm(TDTape *t,int blocked);
 /* Configure only a fresh, zero-initialized tape. Default: heap, no timing. */
 int td_configure(TDTape *t,int pool,int profile);
 /* IDs are tape-local, invalid after reset. Leaves copy input data. */
