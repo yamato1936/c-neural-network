@@ -112,7 +112,7 @@ Gradient check uses central finite differences (step 1e-5) on batch-mean loss.
 
 Serialization tests passed locally on Linux, including bit-identical XOR weights, biases and prediction probabilities after reload; rejection of malformed headers, invalid dimensions, NaN parameters, truncated files and trailing bytes; and preservation of the previous model when loading fails. Synthetic IDX training and independent inference both achieved 200/200 correct after saving/loading, including under ASan and UBSan. Real MNIST serialization was reproduced on WSL2: training and independent reload inference both achieved 9,751/10,000 correct (97.51%); training took 10.601563 s and independent inference took 0.081531 s (8.153 us/image). The user's `ls -lh` reported a 796K model file.
 
-Adam reference-update tests passed for three updates on four parameters, with absolute tolerance 1e-12. Adam XOR achieved 4/4 correct with loss 0.000400745201 after 1,000 full-batch updates at learning rate 0.01. All tests and synthetic SGD/Adam training passed under ASan and UBSan in the local Linux environment. Real MNIST Adam performance has not yet been measured.
+Adam reference-update tests passed for three updates on four parameters, with absolute tolerance 1e-12. Adam XOR achieved 4/4 correct with loss 0.000400745201 after 1,000 full-batch updates at learning rate 0.01. All tests and synthetic SGD/Adam training passed under ASan and UBSan in the local Linux environment. Real MNIST Adam performance is reported in the benchmark below.
 
 ## Benchmark
 
@@ -165,6 +165,43 @@ Dataset SHA-256 (uncompressed IDX files):
     0fa7898d509279e482958e8ce81c8e77db3f2f8254e26661ceb7762c4d494ce7  t10k-images-idx3-ubyte
     ff7bcfd416de33731a308c3f266cc351222c34898ecbeaf847f06e48f7ec33f2  t10k-labels-idx1-ubyte
 
+### Adam vs SGD (real MNIST)
+
+Single WSL2 run, same architecture, dataset, batch size (64), initialization seed (42), shuffle seed (123), and 10 epochs. SGD learning rate 0.1; Adam learning rate 0.001, beta1=0.9, beta2=0.999, epsilon=1e-8. SGD is the previously recorded baseline, not an interleaved timing trial.
+
+| Metric | SGD | Adam |
+|---|---:|---:|
+| Epoch 1 test accuracy | 93.65% | 95.31% |
+| Epoch 3 test accuracy | 95.99% | 97.51% |
+| Final test accuracy | 97.51% | 97.72% |
+| Highest observed test accuracy (descriptive only) | 97.51% | 97.92% |
+| Final online training loss | 0.055803655 | 0.020738453 |
+| Final online training accuracy | 98.4900% | 99.4183% |
+| Training time (excluding evaluation) | 10.762058 s | 17.199158 s |
+| Final test inference time | 0.081664 s | 0.087133 s |
+| Mean inference time/image | 8.166 us | 8.713 us |
+| Peak process RSS | 58112 KiB | 59776 KiB |
+| Full process wall time | 11.62 s | 18.13 s |
+
+| Epoch | Adam training loss | Adam training accuracy | Adam test accuracy | Training seconds | Inference seconds |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.304123132 | 91.4400% | 95.31% | 1.631368 | 0.097019 |
+| 2 | 0.132493514 | 96.2167% | 96.63% | 1.644604 | 0.086450 |
+| 3 | 0.091519682 | 97.3583% | 97.51% | 1.644964 | 0.089741 |
+| 4 | 0.070234644 | 97.9933% | 97.50% | 1.709310 | 0.089240 |
+| 5 | 0.055371919 | 98.3450% | 97.92% | 1.705225 | 0.092568 |
+| 6 | 0.045817713 | 98.6433% | 97.70% | 1.677317 | 0.088260 |
+| 7 | 0.036006145 | 98.9533% | 97.77% | 1.653424 | 0.087399 |
+| 8 | 0.030091887 | 99.1067% | 97.90% | 1.803128 | 0.088095 |
+| 9 | 0.024828303 | 99.2767% | 97.46% | 1.836246 | 0.085239 |
+| 10 | 0.020738453 | 99.4183% | 97.72% | 1.893574 | 0.087133 |
+
+Adam reached the SGD final accuracy of 97.51% after 4.920936 s of training (2.19x speedup to this observed threshold), but took 59.8% longer for all 10 epochs. Peak process RSS increased by 1664 KiB. Gradient check remained 1.159448231869e-11 maximum absolute error. These are single-run results with different learning rates; no general optimizer superiority or statistically significant accuracy difference is claimed. The epoch-10 endpoint is the primary result, not the best observed test score. The Adam environment log was not supplied, so its exact environment metadata is not independently confirmed.
+
+Reproduce:
+
+    bash scripts/benchmark.sh 10 64 0.001 128 adam
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -175,7 +212,7 @@ CPU-only dense layers, double precision, sequential sample-wise gradient accumul
 
 ## Future Work
 
-Real MNIST Adam/SGD comparison, full training checkpoints, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP/SIMD, PyTorch comparison, automatic differentiation.
 
 ## License
 
