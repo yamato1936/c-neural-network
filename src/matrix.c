@@ -1,4 +1,5 @@
 #include "matrix.h"
+#include "kernels.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -18,7 +19,7 @@ int mat_mul(Matrix *o, const Matrix *a, const Matrix *b) {
     mat_zero(o);
     for (size_t i=0;i<a->rows;i++) for (size_t k=0;k<a->cols;k++) {
         double x=a->data[i*a->cols+k];
-        for (size_t j=0;j<b->cols;j++) o->data[i*o->cols+j]+=x*b->data[k*b->cols+j];
+        k_axpy(o->data+i*o->cols,b->data+k*b->cols,x,b->cols);
     }
     return 1;
 }
