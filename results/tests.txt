@@ -1,0 +1,13 @@
+build/test_matrix
+Matrix/RNG tests PASS
+build/test_gradient
+Gradient check: parameters=39 max_absolute_error=1.159448231869e-11 max_scaled_error=1.075860518665e-08 threshold=1e-7 (absolute)
+Gradient/SGD/numerical stability tests PASS
+build/test_idx build/test-images build/test-labels
+IDX/normalization/shuffle tests PASS
+build/xor
+XOR accuracy=4/4 loss=0.001930914859 training_seconds=0.001190901 inference_seconds=0.000000715 parameters=42
+0 XOR 0 = 0 (p1=0.004459)
+0 XOR 1 = 1 (p1=0.998739)
+1 XOR 0 = 1 (p1=0.998655)
+1 XOR 1 = 0 (p1=0.000646)

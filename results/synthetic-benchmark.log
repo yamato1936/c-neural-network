@@ -1,0 +1,6 @@
+train_samples=1000 test_samples=200 parameters=101770 epochs=3 batch=64 lr=0.1 hidden=128
+epoch,train_loss,train_accuracy,test_accuracy,train_seconds,inference_seconds
+1,1.493074916,0.849000,1.000000,0.008027,0.000595
+2,0.451612995,1.000000,1.000000,0.007993,0.001499
+3,0.156424807,1.000000,1.000000,0.008780,0.000746
+final_train_loss=0.156424807 test_accuracy=1.000000 total_train_seconds=0.024800 final_inference_seconds=0.000746 inference_us_per_sample=3.728 parameters=101770
