@@ -4,3 +4,6 @@
 *.part
 
 /models/
+
+/build-omp/
+/build-san-omp/
