@@ -238,6 +238,33 @@ The optional final argument to train_tensor is plain|blocked. Existing commands 
 
 Standalone GEMM tests on local Linux passed with GCC C11 -Wall -Wextra -Wpedantic -Werror, both portable and explicit AVX2/FMA, and both builds under ASan/UBSan with leak detection. The six tested shapes include the MNIST first/second layers, a partial batch, and non-multiple tile sizes; tests compare forward, dA, and dB with long-double reference sums, verify nonzero destination accumulation, optional gradients and a shared operand. Maximum absolute error was 7.105427357601e-14 in all four configurations (threshold 1e-10). The three new source/test files published to GitHub have matching Git blob hashes with the tested local files. The local standalone test used the equivalent existing AXPY/dot primitives; DNS restrictions prevented cloning the full repository. The integrated tensor tests (now run for both modes), training smoke tests and the paired benchmark script have not been executed locally after integration. The real MNIST benchmark was subsequently executed on WSL2 and is reported below; integrated regression and sanitizer outputs remain unconfirmed.
 
+### AVX2 register-blocked 4x8 GEMM
+
+The selectable GEMM mode now accepts plain (0), blocked (1), or micro (2). The original modes and default behavior are unchanged. The microkernel in include/gemm_micro.h keeps a 4-by-8 output tile (32 doubles) in eight YMM accumulators across up to 128 reduction steps, using explicit AVX2/FMA intrinsics, unaligned loads/stores and zero-skipping. Remaining rows and columns use the existing AXPY kernel. The same kernel supports the transposed left operand in dB = A^T G using strides, without allocating a transposed copy. The dA = G B^T dot-product path is unchanged. The portable and auto-vectorized builds fall back to blocked mode if micro is selected; the three-way benchmark requires the explicit AVX2/FMA build. This remains single-threaded and is not a packed BLAS implementation.
+
+    make test
+    make sanitize
+    make SIMD=avx2 test
+    make SIMD=avx2 sanitize
+    bash scripts/benchmark_tensor_micro.sh 10 3
+
+The new benchmark holds memory policy (heap by default), seeds, batch size, precision and thread count fixed. For each optimizer, it rotates the order of plain, blocked and micro across three repeats (18 unprofiled runs total), then performs six separate profiled runs. It writes results/tensor-micro-avx2/summary.csv, runs.csv, per-run logs, RSS and environment/commit metadata. The speedup column uses the current plain median, not a historical result. MEMORY and RESULTS_DIR can override defaults. The earlier two-way benchmark script remains unchanged.
+
+Local focused GCC C11 tests of the new microkernel and modified GEMM source, using equivalent existing AXPY/dot primitives, passed with -O3 -Wall -Wextra -Wpedantic -Werror in portable and explicit AVX2/FMA modes and with ASan/UBSan and leak detection in both modes. Dense and sparse inputs, six matrix shapes including MNIST layers and partial batches, offset buffers and guard values, accumulated and optional gradients, and shared-gradient aliasing were checked against long-double reference computations. Maximum absolute error: 1.222546369695e-13 (portable), 1.258073506483e-13 (AVX2), tolerance 1e-10. The three published source/test blobs were checked against local tested hashes. Disassembly of the AVX2 object contains FMA instructions. The tensor finite-difference/manual-parity test and smoke targets have been extended to all three modes; integrated builds and the three-way benchmark have not yet been executed here because the full repository clone failed due to DNS restrictions.
+
+Exploratory local kernel-only timing on synthetic 64x784 times 784x128 data, with 100 calls per condition, including destination zeroing, using AVX2/FMA. These are average milliseconds per call from one sequential experiment, not real MNIST or robust performance estimates:
+
+| Input | Kernel | Forward (ms) | dB (ms) |
+|---|---|---:|---:|
+| Dense | plain | 1.126 | 1.084 |
+| Dense | blocked | 1.034 | 0.955 |
+| Dense | micro | 0.479 | 0.526 |
+| ~80% zero | plain | 0.379 | 0.389 |
+| ~80% zero | blocked | 0.263 | 0.218 |
+| ~80% zero | micro | 0.455 | 0.577 |
+
+The microkernel can benefit dense workloads but may lose to the earlier zero-skipping loops on sparse inputs. These timings motivate a future shape/sparsity-aware dispatch experiment; they do not establish a real-MNIST training speedup. The default remains plain until matched real-workload measurements are available.
+
 ## Experimental Results
 
 Tests passed on local Linux (GCC 14.2.0, Intel Xeon Platinum 8573C) and were reproduced on WSL2 (GCC 15.2.0, Intel Core i7-1355U) after the matrix test expectation was corrected in f0fe018.
@@ -563,7 +590,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, repeated GEMM profiling, register-blocked microkernels, zero-copy views and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real MNIST three-way GEMM benchmarking, sparsity-aware dispatch, register-blocked kernel tuning, zero-copy views and arbitrary-rank tensors.
 
 ## License
 
