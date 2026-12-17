@@ -23,12 +23,12 @@ endif
 BUILD ?= build$(OMP_SUFFIX)$(SIMD_SUFFIX)
 LIB := $(BUILD)/libcnn.a
 OBJS := $(addprefix $(BUILD)/,matrix.o nn.o mnist.o model.o adam.o parallel.o autograd.o tensor.o tensor_memory.o gemm.o)
-BINS := $(addprefix $(BUILD)/,train_mnist infer_mnist xor test_matrix test_gradient test_idx test_model test_adam test_parallel test_kernels test_autograd autograd_xor test_tensor train_tensor test_tensor_memory test_gemm)
+BINS := $(addprefix $(BUILD)/,train_mnist infer_mnist xor test_matrix test_gradient test_idx test_model test_adam test_parallel test_kernels test_autograd autograd_xor test_tensor train_tensor test_tensor_memory test_gemm test_micro)
 .PHONY: all test sanitize smoke clean
 all: $(BINS)
 $(BUILD):
 	mkdir -p $@
-$(BUILD)/%.o: src/%.c include/matrix.h include/nn.h include/mnist.h include/parallel.h include/kernels.h include/autograd.h include/tensor.h include/tensor_memory.h include/gemm.h | $(BUILD)
+$(BUILD)/%.o: src/%.c include/matrix.h include/nn.h include/mnist.h include/parallel.h include/kernels.h include/autograd.h include/tensor.h include/tensor_memory.h include/gemm.h include/gemm_micro.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^
@@ -50,6 +50,7 @@ test: all
 	$(BUILD)/test_tensor
 	$(BUILD)/test_tensor_memory
 	$(BUILD)/test_gemm
+	$(BUILD)/test_micro
 smoke: all
 	$(BUILD)/test_idx $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels
 	$(BUILD)/train_mnist $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 64 0.1 128 $(BUILD)/synthetic-model.bin
@@ -61,6 +62,8 @@ smoke: all
 	$(BUILD)/train_tensor $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 adam pool profile
 	$(BUILD)/train_tensor $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 sgd heap profile blocked
 	$(BUILD)/train_tensor $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 adam heap profile blocked
+	$(BUILD)/train_tensor $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 sgd heap profile micro
+	$(BUILD)/train_tensor $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 adam heap profile micro
 ifeq ($(OPENMP),1)
 	$(BUILD)/train_mnist $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 64 0.1 128 - sgd 4
 	$(BUILD)/train_mnist $(BUILD)/synthetic-train-images $(BUILD)/synthetic-train-labels $(BUILD)/synthetic-test-images $(BUILD)/synthetic-test-labels 3 64 0.001 128 - adam 4
