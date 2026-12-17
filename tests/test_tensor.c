@@ -21,9 +21,9 @@ static void parity(void){
     td_free(&t);nn_free(&net);
 }
 static void check(void){
-    maxerr=0;printf("Tensor GEMM mode=%s\n",blocked?"blocked":"plain");
+    maxerr=0;printf("Tensor GEMM mode=%s\n",blocked==2?"micro":blocked?"blocked":"plain");
     double x[]={0.3,-0.4,0.7,0.2},w[]={0.2,0.1,-0.3,0.7,-0.5,0.4},b[]={0.1,-0.2,0.3};expression(x,w,b,1);printf("Tensor finite difference max_abs_error=%.12e\n",maxerr);maxerr=0;parity();printf("Tensor/manual gradient parity max_abs_error=%.12e\n",maxerr);
     TDTape t={0};assert(td_set_gemm(&t,blocked));double v[]={2,4},q[]={1,2};TDValue a=td_leaf(&t,1,2,v,1),c=td_leaf(&t,1,2,q,0);TDValue z=td_sum(&t,td_sub(&t,td_div(&t,td_mul(&t,a,a),c),a));assert(td_backward(&t,z));near(td_grad(&t,a)->data[0],3,1e-12);near(td_grad(&t,a)->data[1],3,1e-12);assert(!td_grad(&t,c));z=td_mean(&t,a);assert(td_backward(&t,z));near(td_grad(&t,a)->data[0],0.5,1e-12);assert(td_matmul(&t,a,c)==TD_INVALID&&!td_backward(&t,a));td_reset(&t);assert(!td_value(&t,a));double logits[]={1000,-1000};size_t y[]={1};a=td_leaf(&t,1,2,logits,1);z=td_cross_entropy(&t,a,y,1);assert(td_backward(&t,z));near(td_value(&t,z)->data[0],2000,1e-12);near(td_grad(&t,a)->data[0],1,1e-12);y[0]=2;assert(td_cross_entropy(&t,a,y,1)==TD_INVALID);double zero[]={0,0};c=td_leaf(&t,1,2,zero,0);assert(td_div(&t,a,c)==TD_INVALID);td_free(&t);puts("Tensor autograd tests PASS");
 }
 
-int main(void){for(blocked=0;blocked<=1;blocked++)check();return 0;}
+int main(void){for(blocked=0;blocked<=2;blocked++)check();return 0;}
