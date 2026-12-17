@@ -11,7 +11,7 @@ static size_t num(const Matrix *m){return m->rows*m->cols;}
 static int finite_matrix(const Matrix *m){for(size_t i=0;i<num(m);i++)if(!isfinite(m->data[i]))return 0;return 1;}
 static void release(TDTape *t,TDNode *p){td_memory_release(&t->memory,&p->v);td_memory_release(&t->memory,&p->g);td_memory_release(&t->memory,&p->aux);}
 int td_configure(TDTape *t,int pool,int profile){if(!t||t->nodes||t->memory.slots||t->count)return 0;t->memory.pool=!!pool;t->memory.profile=!!profile;return 1;}
-int td_set_gemm(TDTape *t,int blocked){if(!t||t->nodes||t->count)return 0;t->blocked=!!blocked;return 1;}
+int td_set_gemm(TDTape *t,int blocked){if(!t||t->nodes||t->count||blocked<0||blocked>2)return 0;t->blocked=blocked;return 1;}
 void td_reset(TDTape *t){if(t){double start=t->memory.profile?td_clock():0;if(!t->memory.pool)for(size_t i=0;i<t->count;i++)release(t,&t->nodes[i]);t->count=0;td_memory_reset(&t->memory);if(t->memory.profile)t->memory.stats.reset_seconds+=td_clock()-start;}}
 void td_free(TDTape *t){if(t){td_reset(t);td_memory_free(&t->memory);free(t->nodes);*t=(TDTape){0};}}
 const Matrix *td_value(const TDTape *t,TDValue a){return valid(t,a)?&t->nodes[a].v:NULL;}
