@@ -263,7 +263,7 @@ Exploratory local kernel-only timing on synthetic 64x784 times 784x128 data, wit
 | ~80% zero | blocked | 0.263 | 0.218 |
 | ~80% zero | micro | 0.455 | 0.577 |
 
-The microkernel can benefit dense workloads but may lose to the earlier zero-skipping loops on sparse inputs. These timings motivate a future shape/sparsity-aware dispatch experiment; they do not establish a real-MNIST training speedup. The default remains plain until matched real-workload measurements are available.
+The microkernel can benefit dense workloads but may lose to the earlier zero-skipping loops on sparse inputs. These timings motivate a future shape/sparsity-aware dispatch experiment; they do not establish a real-MNIST training speedup. The matched real-workload measurements below support retaining plain as the default.
 
 ## Experimental Results
 
@@ -580,6 +580,32 @@ All four profiles recorded 18,760 GEMM forward calls, 18,760 backward calls, 206
 
 The 10 s SGD / 15 s Adam median targets remain unmet. Keep plain and blocked kernels selectable and benchmark any subsequent register-blocked kernel against both within a fresh experiment. The supplied output establishes successful real-MNIST execution and aggregate metrics, not integrated unit-test or sanitizer success for this revision; those logs are still needed.
 
+### Real MNIST three-way GEMM experiment
+
+WSL2, explicit AVX2/FMA, FP64, one thread, heap allocation, batch size 64, 784 → 128 → 10, ten epochs, three unprofiled repetitions per optimizer/kernel in rotated order, and one separate profiled run per condition.
+
+| Optimizer | Kernel | Median training (s) | Test accuracy | Final training loss | Batch-64 inference (us/image) | Peak RSS (KiB) | Speedup vs plain |
+|---|---|---:|---:|---:|---:|---:|---:|
+| SGD | plain | 18.916522 | 97.51% | 0.055803655 | 14.015 | 62524 | 1.0000 |
+| SGD | blocked | 20.202866 | 97.51% | 0.055803655 | 14.846 | 62532 | 0.9363 |
+| SGD | micro | 35.616146 | 97.51% | 0.055803655 | 26.287 | 62528 | 0.5311 |
+| Adam | plain | 23.556799 | 97.72% | 0.020738453 | 13.763 | 64116 | 1.0000 |
+| Adam | blocked | 24.247595 | 97.72% | 0.020738453 | 12.874 | 64120 | 0.9715 |
+| Adam | micro | 39.284939 | 97.72% | 0.020738453 | 25.157 | 64120 | 0.5996 |
+
+Separate GEMM profiles (seconds):
+
+| Optimizer | Kernel | Forward | Backward | Sum |
+|---|---|---:|---:|---:|
+| SGD | plain | 5.078622 | 4.934125 | 10.012747 |
+| SGD | blocked | 5.350040 | 5.162560 | 10.512600 |
+| SGD | micro | 12.664305 | 13.274899 | 25.939204 |
+| Adam | plain | 5.238286 | 5.031380 | 10.269666 |
+| Adam | blocked | 5.180238 | 4.942754 | 10.122992 |
+| Adam | micro | 12.287920 | 12.795006 | 25.082926 |
+
+Each profile recorded 18,760 forward and 18,760 backward GEMM calls. Micro increased median training time by 88.28% for SGD and 66.77% for Adam relative to plain; the profiled GEMM sums increased by approximately 2.59x and 2.44x respectively. Median final loss and accuracy were unchanged at printed precision. The prior blocked-kernel training advantage was not reproduced in this session. Plain remains the default. The historical synthetic dense-kernel improvement did not transfer to this workload. Plausible mechanisms include repeated scanning of sparse inputs across N tiles, zero-dependent branches, the strided left operand in weight-gradient GEMM, and poor cache reuse or register spills; none has been established as causal by these aggregate measurements. Next, benchmark actual training matrices by layer, operation and density, using paired kernel-only trials, before attempting adaptive dispatch. The supplied summary does not include individual trial times, CPU-frequency/affinity data, or integrated regression/sanitizer logs for this revision. The 10 s SGD / 15 s Adam targets remain unmet. Compare configurations within a session rather than attributing cross-session timing changes to code.
+
 ### Synthetic smoke benchmark (not MNIST)
 
 The original Linux pre-upload smoke benchmark used 1,000 artificial training and 200 artificial test images, three epochs, batch size 64, learning rate 0.1. It reached 100% synthetic test accuracy, with final loss 0.156424807. The WSL2 run also passed the same synthetic training test under ASan and UBSan. This fixture verifies the training pipeline, not real-world classification accuracy.
@@ -590,7 +616,7 @@ CPU-only dense layers, double precision, sequential by default with optional Ope
 
 ## Future Work
 
-Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real MNIST three-way GEMM benchmarking, sparsity-aware dispatch, register-blocked kernel tuning, zero-copy views and arbitrary-rank tensors.
+Repeated Adam/SGD comparisons across seeds, full training checkpoints, repeated performance benchmarks, OpenMP profiling and scaling improvements, SIMD profiling and further optimization, batched C kernels and broader PyTorch comparisons, matched three-backend benchmarking, real-training-matrix kernel benchmarking, sparsity-aware dispatch, register-blocked kernel tuning, zero-copy views and arbitrary-rank tensors.
 
 ## License
 
